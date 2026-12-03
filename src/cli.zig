@@ -39,8 +39,17 @@ pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args) !appconf
 
 fn printHelp() void {
     io_compat.stdoutPrint(
-        \\zmenu (zig gmenu) usage:
-        \\  zmenu [flags]
+        \\zmenu: a fast native fuzzy menu for macOS. Pipe lines in, pick one in a
+        \\search window, and the choice is printed to stdout.
+        \\
+        \\Usage:
+        \\  printf 'alpha\nbravo\n' | zmenu [flags]
+        \\  git branch --format='%(refname:short)' | zmenu | xargs git switch
+        \\  zmenu --menu-id demo --ipc-only     items arrive over IPC; prints the JSON item
+        \\  zmenuctl --menu-id demo append alpha bravo   (from another shell)
+        \\
+        \\Exit codes: 0 accepted, 1 error (such as empty stdin), 2 cancelled (Esc, click away)
+        \\Settings also come from GMENU_* env vars and config.yaml; see --init-config.
         \\
         \\Flags:
         \\  -h, --help                  Show this help text
@@ -51,8 +60,10 @@ fn printHelp() void {
         \\  -p, --prompt <text>          Prompt text
         \\  -s, --search-method <name>   direct|fuzzy|fuzzy1|fuzzy3|default
         \\  -o, --preserve-order         Preserve match order
+        \\      --limit <n>              Max matching rows (default 0, no limit)
         \\      --no-levenshtein-fallback Disable Levenshtein fallback
         \\      --auto-accept            Auto accept when final single match
+        \\      --no-custom-selection    Enter with no match accepts nothing (default prints the typed query)
         \\      --terminal               Terminal mode
         \\      --follow-stdin           Keep running and append stdin
         \\      --ipc-only               Ignore stdin and wait for IPC updates
@@ -71,6 +82,8 @@ fn printHelp() void {
         \\      --numeric-column-width <px> Numeric column width
         \\      --icon-column-width <px> Icon column width
         \\      --alternate-rows         Zebra striping
+        \\      --corner-radius <px>     Window corner radius
+        \\      --no-vibrancy            Solid background instead of translucent
         \\      --background-color <hex> Window background (#RRGGBB or #RRGGBBAA)
         \\      --list-background-color <hex> List background
         \\      --field-background-color <hex> Input background
