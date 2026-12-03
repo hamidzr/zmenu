@@ -1,6 +1,62 @@
 const std = @import("std");
 const appconfig = @import("../config.zig");
 
+/// where the setting that failed came from, filled in as each layer reads it
+/// so a parse error can name its flag, env var or config key
+pub const Diag = struct {
+    /// flag, env var name, or config key
+    source: []const u8 = "",
+    /// the offending value; null when the source itself carries it or is missing one
+    value: ?[]const u8 = null,
+    /// config file path and 1-based line when the source is a config key
+    file: ?[]const u8 = null,
+    line: usize = 0,
+    /// flags this build does not know; reported as warnings, never errors
+    unknown_flags: std.ArrayList([]const u8) = .empty,
+
+    pub fn set(self: *Diag, source: []const u8, value: ?[]const u8) void {
+        self.source = source;
+        self.value = value;
+    }
+};
+
+/// what was wrong with the value, in words; null for errors that are not about a setting
+pub fn describe(err: anyerror) ?[]const u8 {
+    return switch (err) {
+        error.MissingValue => "needs a value",
+        error.InvalidBool => "expected true or false (also yes/no, on/off, 1/0)",
+        error.InvalidColor => "expected a hex color like #RRGGBB or #RRGGBBAA, or none",
+        error.InvalidCharacter, error.Overflow => "expected a number",
+        error.InvalidSearchMethod => "expected direct, fuzzy, fuzzy1, fuzzy3 or default",
+        error.InvalidNumericSelectionMode => "expected off, on or auto",
+        error.InvalidMenuId => "menu id allows letters, digits, '-', '_' and '.', up to 64 chars, not starting with '.'",
+        error.InvalidConfigKey => "unknown config key",
+        error.ConfigKeyStyleConflict => "set with both snake_case and camelCase spellings",
+        error.PathAlreadyExists => "file already exists; edit or remove it first",
+        else => null,
+    };
+}
+
+/// one line, no "zmenu: " prefix and no newline
+pub fn formatError(allocator: std.mem.Allocator, diag: *const Diag, err: anyerror) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    errdefer out.deinit();
+    const w = &out.writer;
+    if (diag.file) |file| {
+        if (diag.line > 0) try w.print("{s} line {d}: ", .{ file, diag.line }) else try w.print("{s}: ", .{file});
+    }
+    if (diag.source.len > 0) try w.print("{s}: ", .{diag.source});
+    const problem = describe(err);
+    try w.writeAll(problem orelse @errorName(err));
+    if (diag.value) |value| {
+        if (err != error.MissingValue and err != error.InvalidConfigKey and err != error.ConfigKeyStyleConflict) {
+            try w.print(", got \"{s}\"", .{value});
+        }
+    }
+    if (problem != null) try w.writeAll("; see zmenu --help");
+    return out.toOwnedSlice();
+}
+
 pub fn applySearchMethod(config: *appconfig.Config, value: []const u8) !void {
     for ([_]@TypeOf(config.search.method){ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
         if (std.ascii.eqlIgnoreCase(value, @tagName(method))) {
@@ -97,4 +153,34 @@ test "colors parse hex with optional alpha and none" {
     try std.testing.expect(try parseColorOptional("none") == null);
     try std.testing.expect(try parseColorOptional("") == null);
     try std.testing.expectError(error.InvalidColor, parseColorOptional("#abc"));
+}
+
+test "errors name their source and value" {
+    const a = std.testing.allocator;
+    var diag: Diag = .{};
+    diag.set("--padding", null);
+    var msg = try formatError(a, &diag, error.MissingValue);
+    try std.testing.expectEqualStrings("--padding: needs a value; see zmenu --help", msg);
+    a.free(msg);
+
+    diag.set("GMENU_ALTERNATE_ROWS", "maybe");
+    msg = try formatError(a, &diag, error.InvalidBool);
+    try std.testing.expectEqualStrings("GMENU_ALTERNATE_ROWS: expected true or false (also yes/no, on/off, 1/0), got \"maybe\"; see zmenu --help", msg);
+    a.free(msg);
+
+    diag.file = "/cfg/config.yaml";
+    diag.line = 3;
+    diag.set("text_color", "#abc");
+    msg = try formatError(a, &diag, error.InvalidColor);
+    try std.testing.expectEqualStrings("/cfg/config.yaml line 3: text_color: expected a hex color like #RRGGBB or #RRGGBBAA, or none, got \"#abc\"; see zmenu --help", msg);
+    a.free(msg);
+
+    diag.set("rowheight", "1");
+    msg = try formatError(a, &diag, error.InvalidConfigKey);
+    try std.testing.expectEqualStrings("/cfg/config.yaml line 3: rowheight: unknown config key; see zmenu --help", msg);
+    a.free(msg);
+
+    msg = try formatError(a, &.{}, error.AccessDenied);
+    try std.testing.expectEqualStrings("AccessDenied", msg);
+    a.free(msg);
 }

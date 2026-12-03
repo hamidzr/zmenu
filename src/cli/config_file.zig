@@ -48,9 +48,12 @@ const config_key_variants = [_]ConfigKeyVariant{
     .{ .canonical = "vibrancy", .camel = "" },
 };
 
-pub fn loadConfigFile(allocator: std.mem.Allocator, menu_id: [:0]const u8, config: *appconfig.Config) !void {
+pub fn loadConfigFile(allocator: std.mem.Allocator, menu_id: [:0]const u8, config: *appconfig.Config, diag: *parse.Diag) !void {
     const path = try paths.findConfigPath(allocator, menu_id);
     if (path == null) return;
+    diag.set("", null);
+    diag.file = path.?;
+    diag.line = 0;
 
     const file = io_compat.openFileAbsolute(path.?, .{}) catch |err| switch (err) {
         error.FileNotFound => return,
@@ -59,14 +62,19 @@ pub fn loadConfigFile(allocator: std.mem.Allocator, menu_id: [:0]const u8, confi
     defer io_compat.closeFile(file);
 
     const contents = try io_compat.readAllFile(allocator, file, 64 * 1024);
-    defer allocator.free(contents);
-    try applyConfigContents(allocator, config, contents);
+    // on error diag points into contents, so it must outlive the message
+    try applyConfigContents(allocator, config, diag, contents);
+    allocator.free(contents);
+    diag.file = null;
 }
 
-fn applyConfigContents(allocator: std.mem.Allocator, config: *appconfig.Config, contents: []const u8) !void {
+/// on error diag names the key, value and line; the caller sets diag.file
+fn applyConfigContents(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *parse.Diag, contents: []const u8) !void {
     var seen_keys: [config_key_variants.len]?[]const u8 = @splat(null);
     var iter = std.mem.splitScalar(u8, contents, '\n');
+    var line_no: usize = 0;
     while (iter.next()) |line| {
+        line_no += 1;
         var trimmed = std.mem.trim(u8, line, " \t\r");
         if (trimmed.len == 0 or trimmed[0] == '#') continue;
         trimmed = std.mem.trim(u8, stripComment(trimmed), " \t");
@@ -77,6 +85,8 @@ fn applyConfigContents(allocator: std.mem.Allocator, config: *appconfig.Config, 
         var value = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
         value = stripQuotes(value);
         if (key.len == 0) continue;
+        diag.line = line_no;
+        diag.set(key, value);
 
         const canonical_index = canonicalKeyIndex(key) orelse return error.InvalidConfigKey;
         if (seen_keys[canonical_index]) |previous| {
@@ -89,8 +99,9 @@ fn applyConfigContents(allocator: std.mem.Allocator, config: *appconfig.Config, 
     }
 }
 
-pub fn writeDefaultConfig(allocator: std.mem.Allocator, menu_id: [:0]const u8) ![]const u8 {
+pub fn writeDefaultConfig(allocator: std.mem.Allocator, menu_id: [:0]const u8, diag: *parse.Diag) ![]const u8 {
     const path = try paths.defaultConfigPath(allocator, menu_id);
+    diag.file = path;
     const dir = std.fs.path.dirname(path) orelse return error.InvalidPath;
     try paths.makePathAbsolute(dir);
 
@@ -347,7 +358,8 @@ fn eqKey(a: []const u8, b: []const u8) bool {
 
 test "quoted color hashes survive inline comments" {
     var config = appconfig.defaults();
-    try applyConfigContents(std.testing.allocator, &config,
+    var diag: parse.Diag = .{};
+    try applyConfigContents(std.testing.allocator, &config, &diag,
         \\background_color: "#112233" # dark theme
         \\textColor: '#aabbccdd' # camel alias
     );
@@ -359,7 +371,8 @@ test "quoted text retains hashes and comment markers" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var config = appconfig.defaults();
-    try applyConfigContents(arena.allocator(), &config,
+    var diag: parse.Diag = .{};
+    try applyConfigContents(arena.allocator(), &config, &diag,
         \\title: "Review #2" # trailing comment
         \\prompt: 'Search #tag' # trailing comment
         \\initial_query: "quote \" #inside" # trailing comment
@@ -375,7 +388,8 @@ test "unquoted comments and key style conflicts retain behavior" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var config = appconfig.defaults();
-    try applyConfigContents(arena.allocator(), &config,
+    var diag: parse.Diag = .{};
+    try applyConfigContents(arena.allocator(), &config, &diag,
         \\# full line comment
         \\ignored # comment containing a colon:
         \\title: Today's menu # trailing comment
@@ -385,7 +399,7 @@ test "unquoted comments and key style conflicts retain behavior" {
     try std.testing.expectEqualStrings("Today's menu", config.title);
     try std.testing.expect(config.search.preserve_order);
     try std.testing.expectEqual(null, config.background_color);
-    try std.testing.expectError(error.ConfigKeyStyleConflict, applyConfigContents(std.testing.allocator, &config,
+    try std.testing.expectError(error.ConfigKeyStyleConflict, applyConfigContents(std.testing.allocator, &config, &diag,
         \\preserve_order: true
         \\preserveOrder: false
     ));
@@ -395,7 +409,8 @@ test "camelCase aliases set the same fields as snake_case keys" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var config = appconfig.defaults();
-    try applyConfigContents(arena.allocator(), &config,
+    var diag: parse.Diag = .{};
+    try applyConfigContents(arena.allocator(), &config, &diag,
         \\menuId: work
         \\rowHeight: 40
         \\noNumericSelection: true
@@ -407,5 +422,52 @@ test "camelCase aliases set the same fields as snake_case keys" {
     try std.testing.expectEqual(appconfig.NumericSelectionMode.off, config.numeric_selection_mode);
     try std.testing.expectEqual(@as(f64, 24), config.icon_column_width);
     try std.testing.expectEqual(try parse.parseColorOptional("#010203"), config.selection_color);
-    try std.testing.expectError(error.InvalidConfigKey, applyConfigContents(arena.allocator(), &config, "rowheight: 1"));
+    try std.testing.expectError(error.InvalidConfigKey, applyConfigContents(arena.allocator(), &config, &diag, "rowheight: 1"));
+}
+
+test "bad config values name the key, value and line" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try std.testing.expectError(error.InvalidBool, applyConfigContents(arena.allocator(), &config, &diag,
+        \\# comment
+        \\title: Menu
+        \\alternateRows: maybe
+    ));
+    try std.testing.expectEqualStrings("alternateRows", diag.source);
+    try std.testing.expectEqualStrings("maybe", diag.value.?);
+    try std.testing.expectEqual(@as(usize, 3), diag.line);
+    try std.testing.expectError(error.InvalidConfigKey, applyConfigContents(arena.allocator(), &config, &diag, "\nrowheight: 1"));
+    try std.testing.expectEqualStrings("rowheight", diag.source);
+    try std.testing.expectEqual(@as(usize, 2), diag.line);
+}
+
+const test_env = @import("../test_env.zig");
+
+test "config file errors name the file, and --init-config names an existing file" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const scratch = try test_env.Scratch.init(allocator, "config-diag");
+    defer scratch.deinit();
+    const guard = try test_env.Guard.init(allocator, &.{ "HOME", "XDG_CONFIG_HOME" });
+    defer guard.restore();
+    test_env.set("HOME", try scratch.path("/home"));
+    test_env.unset("XDG_CONFIG_HOME");
+
+    var diag: parse.Diag = .{};
+    const path = try writeDefaultConfig(allocator, "", &diag);
+    try std.testing.expectError(error.PathAlreadyExists, writeDefaultConfig(allocator, "", &diag));
+    try std.testing.expectEqualStrings(path, diag.file.?);
+
+    const file = try io_compat.createFileAbsolute(path, .{});
+    try io_compat.filePrint(file, "title: Menu\npadding: wide\n", .{});
+    io_compat.closeFile(file);
+    var config = appconfig.defaults();
+    diag = .{};
+    try std.testing.expectError(error.InvalidCharacter, loadConfigFile(allocator, "", &config, &diag));
+    const msg = try parse.formatError(allocator, &diag, error.InvalidCharacter);
+    const expected = try std.fmt.allocPrint(allocator, "{s} line 2: padding: expected a number, got \"wide\"; see zmenu --help", .{path});
+    try std.testing.expectEqualStrings(expected, msg);
 }

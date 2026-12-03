@@ -3,39 +3,49 @@ const appconfig = @import("../config.zig");
 const menu_id = @import("../menu_id.zig");
 const parse = @import("parse.zig");
 
-pub fn resolveMenuIDFromArgs(allocator: std.mem.Allocator, args: []const [:0]const u8) !?[:0]const u8 {
+pub fn resolveMenuIDFromArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, diag: *parse.Diag) !?[:0]const u8 {
     if (findArgValue(args, "--menu-id", "-m")) |value| {
+        diag.set("--menu-id", value);
         try menu_id.validate(value);
         return try allocator.dupeSentinel(u8, value, 0);
     }
     return null;
 }
 
-pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, config: *appconfig.Config) !void {
+/// unknown flags are collected in diag.unknown_flags rather than failing, since
+/// consumers such as combo-switcher may pass flags a given build does not know
+pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, config: *appconfig.Config, diag: *parse.Diag) !void {
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
+        diag.set(arg, null);
 
         if (std.mem.eql(u8, arg, "--menu-id") or std.mem.eql(u8, arg, "-m")) {
-            const value = try nextValue(args, &i);
+            const value = try nextValue(args, &i, diag);
+            try menu_id.validate(value);
+            config.menu_id = try allocator.dupeSentinel(u8, value, 0);
+            continue;
+        }
+        if (std.mem.startsWith(u8, arg, "--menu-id=")) {
+            const value = arg["--menu-id=".len..];
             try menu_id.validate(value);
             config.menu_id = try allocator.dupeSentinel(u8, value, 0);
             continue;
         }
         if (std.mem.eql(u8, arg, "--initial-query") or std.mem.eql(u8, arg, "-q")) {
-            config.initial_query = try allocator.dupeSentinel(u8, try nextValue(args, &i), 0);
+            config.initial_query = try allocator.dupeSentinel(u8, try nextValue(args, &i, diag), 0);
             continue;
         }
         if (std.mem.eql(u8, arg, "--title") or std.mem.eql(u8, arg, "-t")) {
-            config.title = try allocator.dupeSentinel(u8, try nextValue(args, &i), 0);
+            config.title = try allocator.dupeSentinel(u8, try nextValue(args, &i, diag), 0);
             continue;
         }
         if (std.mem.eql(u8, arg, "--prompt") or std.mem.eql(u8, arg, "-p")) {
-            config.placeholder = try allocator.dupeSentinel(u8, try nextValue(args, &i), 0);
+            config.placeholder = try allocator.dupeSentinel(u8, try nextValue(args, &i, diag), 0);
             continue;
         }
         if (std.mem.eql(u8, arg, "--search-method") or std.mem.eql(u8, arg, "-s")) {
-            try parse.applySearchMethod(config, try nextValue(args, &i));
+            try parse.applySearchMethod(config, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--terminal")) {
@@ -108,7 +118,7 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             continue;
         }
         if (std.mem.eql(u8, arg, "--numeric-selection-mode")) {
-            config.numeric_selection_mode = try parse.parseNumericSelectionMode(try nextValue(args, &i));
+            config.numeric_selection_mode = try parse.parseNumericSelectionMode(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.startsWith(u8, arg, "--numeric-selection-mode=")) {
@@ -121,43 +131,43 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             continue;
         }
         if (std.mem.eql(u8, arg, "--limit")) {
-            config.search.limit = try std.fmt.parseInt(usize, try nextValue(args, &i), 10);
+            config.search.limit = try std.fmt.parseInt(usize, try nextValue(args, &i, diag), 10);
             continue;
         }
         if (std.mem.eql(u8, arg, "--min-width")) {
-            config.window_width = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.window_width = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--min-height")) {
-            config.window_height = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.window_height = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--max-width")) {
-            config.max_width = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.max_width = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--max-height")) {
-            config.max_height = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.max_height = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--row-height")) {
-            config.row_height = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.row_height = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--field-height")) {
-            config.field_height = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.field_height = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--padding")) {
-            config.padding = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.padding = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--numeric-column-width")) {
-            config.numeric_column_width = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.numeric_column_width = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--icon-column-width")) {
-            config.icon_column_width = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.icon_column_width = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--alternate-rows")) {
@@ -165,7 +175,7 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             continue;
         }
         if (std.mem.eql(u8, arg, "--corner-radius")) {
-            config.corner_radius = try std.fmt.parseFloat(f64, try nextValue(args, &i));
+            config.corner_radius = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--no-vibrancy")) {
@@ -178,27 +188,27 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             continue;
         }
         if (std.mem.eql(u8, arg, "--background-color")) {
-            config.background_color = try parse.parseColorOptional(try nextValue(args, &i));
+            config.background_color = try parse.parseColorOptional(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--list-background-color")) {
-            config.list_background_color = try parse.parseColorOptional(try nextValue(args, &i));
+            config.list_background_color = try parse.parseColorOptional(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--field-background-color")) {
-            config.field_background_color = try parse.parseColorOptional(try nextValue(args, &i));
+            config.field_background_color = try parse.parseColorOptional(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--text-color")) {
-            config.text_color = try parse.parseColorOptional(try nextValue(args, &i));
+            config.text_color = try parse.parseColorOptional(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--secondary-text-color")) {
-            config.secondary_text_color = try parse.parseColorOptional(try nextValue(args, &i));
+            config.secondary_text_color = try parse.parseColorOptional(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--selection-color")) {
-            config.selection_color = try parse.parseColorOptional(try nextValue(args, &i));
+            config.selection_color = try parse.parseColorOptional(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--render-bench")) {
@@ -209,12 +219,16 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             config.startup_profile = true;
             continue;
         }
+        if (arg.len > 1 and arg[0] == '-') {
+            try diag.unknown_flags.append(allocator, arg);
+        }
     }
 }
 
-fn nextValue(args: []const [:0]const u8, i: *usize) ![:0]const u8 {
+fn nextValue(args: []const [:0]const u8, i: *usize, diag: *parse.Diag) ![:0]const u8 {
     i.* += 1;
     if (i.* >= args.len) return error.MissingValue;
+    diag.value = args[i.*];
     return args[i.*];
 }
 
@@ -247,13 +261,46 @@ test "value flags parse and report missing values" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var config = appconfig.defaults();
-    try applyArgs(arena.allocator(), &.{ "zmenu", "-m", "work", "--row-height", "40", "--limit", "7", "-t", "Title", "--no-vibrancy" }, &config);
+    var diag: parse.Diag = .{};
+    try applyArgs(arena.allocator(), &.{ "zmenu", "-m", "work", "--row-height", "40", "--limit", "7", "-t", "Title", "--no-vibrancy" }, &config, &diag);
     try std.testing.expectEqualStrings("work", config.menu_id);
     try std.testing.expectEqual(@as(f64, 40), config.row_height);
     try std.testing.expectEqual(@as(usize, 7), config.search.limit);
     try std.testing.expectEqualStrings("Title", config.title);
     try std.testing.expect(!config.vibrancy);
 
-    try std.testing.expectError(error.MissingValue, applyArgs(arena.allocator(), &.{ "zmenu", "--padding" }, &config));
-    try std.testing.expectError(error.MissingValue, applyArgs(arena.allocator(), &.{ "zmenu", "-q" }, &config));
+    try std.testing.expectError(error.MissingValue, applyArgs(arena.allocator(), &.{ "zmenu", "--padding" }, &config, &diag));
+    try std.testing.expectEqualStrings("--padding", diag.source);
+    try std.testing.expectEqual(null, diag.value);
+    try std.testing.expectError(error.MissingValue, applyArgs(arena.allocator(), &.{ "zmenu", "-q" }, &config, &diag));
+    try std.testing.expectEqualStrings("-q", diag.source);
+}
+
+test "bad flag values name the flag and the value" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try std.testing.expectError(error.InvalidCharacter, applyArgs(arena.allocator(), &.{ "zmenu", "-t", "x", "--padding", "wide" }, &config, &diag));
+    try std.testing.expectEqualStrings("--padding", diag.source);
+    try std.testing.expectEqualStrings("wide", diag.value.?);
+    try std.testing.expectError(error.InvalidBool, applyArgs(arena.allocator(), &.{ "zmenu", "--unique=maybe" }, &config, &diag));
+    try std.testing.expectEqualStrings("--unique=maybe", diag.source);
+    try std.testing.expectError(error.InvalidColor, applyArgs(arena.allocator(), &.{ "zmenu", "--text-color", "#abc" }, &config, &diag));
+    try std.testing.expectEqualStrings("--text-color", diag.source);
+    try std.testing.expectEqualStrings("#abc", diag.value.?);
+}
+
+test "unknown flags are collected, not fatal, and do not eat values" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try applyArgs(arena.allocator(), &.{ "zmenu", "--folow-stdin", "-x", "-q", "-not-a-flag", "-", "plain", "--menu-id=work" }, &config, &diag);
+    try std.testing.expectEqual(@as(usize, 2), diag.unknown_flags.items.len);
+    try std.testing.expectEqualStrings("--folow-stdin", diag.unknown_flags.items[0]);
+    try std.testing.expectEqualStrings("-x", diag.unknown_flags.items[1]);
+    try std.testing.expectEqualStrings("-not-a-flag", config.initial_query);
+    try std.testing.expect(!config.follow_stdin);
+    try std.testing.expectEqualStrings("work", config.menu_id);
 }

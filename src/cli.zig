@@ -7,7 +7,12 @@ const env = @import("cli/env.zig");
 const io_compat = @import("io_compat.zig");
 const ipc = @import("ipc.zig");
 
-pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args) !appconfig.Config {
+pub const Diag = @import("cli/parse.zig").Diag;
+pub const formatError = @import("cli/parse.zig").formatError;
+
+/// on error diag says which flag, env var or config key failed; unknown flags
+/// land in diag.unknown_flags without failing
+pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args, diag: *Diag) !appconfig.Config {
     var config = appconfig.defaults();
     const argv = try proc_args.toSlice(allocator);
 
@@ -21,18 +26,19 @@ pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args) !appconf
         std.process.exit(0);
     }
 
-    const cli_menu_id = try args.resolveMenuIDFromArgs(allocator, argv);
+    const cli_menu_id = try args.resolveMenuIDFromArgs(allocator, argv, diag);
     const config_menu_id: [:0]const u8 = cli_menu_id orelse "";
 
     if (args.hasFlag(argv, "--init-config")) {
-        const path = try config_file.writeDefaultConfig(allocator, config_menu_id);
+        diag.set("--init-config", null);
+        const path = try config_file.writeDefaultConfig(allocator, config_menu_id, diag);
         io_compat.stdoutPrint("zmenu: wrote config to {s}\n", .{path}) catch {};
         std.process.exit(0);
     }
 
-    try config_file.loadConfigFile(allocator, config_menu_id, &config);
-    try env.applyEnv(allocator, &config);
-    try args.applyArgs(allocator, argv, &config);
+    try config_file.loadConfigFile(allocator, config_menu_id, &config, diag);
+    try env.applyEnv(allocator, &config, diag);
+    try args.applyArgs(allocator, argv, &config, diag);
 
     return config;
 }
