@@ -37,7 +37,7 @@ Exit codes tell a script what happened: 0 when an item was accepted, 2 when the 
 ## What it does
 - Reads menu items from stdin (one per line). If stdin is empty, it exits with a non-zero code.
 - Opens a native window with a search field and a list of items.
-- Typing filters the list with a tokenized, case- and accent-insensitive fuzzy match (`cafe` finds Café; results capped at 10). Ranking prefers an exact label, then a label prefix, then word-start matches and acronyms (`vsc` finds Visual Studio Code), then scattered letters; ties keep the order the client sent. If there are no matches, it falls back to Levenshtein distance suggestions unless disabled.
+- Typing filters the list with a tokenized, case- and accent-insensitive fuzzy match (`cafe` finds Café; every match is listed unless you set `--limit`). Ranking prefers an exact label, then a label prefix, then word-start matches and acronyms (`vsc` finds Visual Studio Code), then scattered letters; ties keep the order the client sent. If there are no matches, it falls back to Levenshtein distance suggestions unless disabled.
 - Enter prints the selected (default top) item to stdout and exits 0; Esc clears a non-empty query; Esc on an empty query cancels with a non-zero exit code. Enter with no matches beeps and keeps the menu open in `--ipc-only` or with custom selection off.
 - While a streaming source (`--ipc-only`, `--follow-stdin`) has sent nothing yet the list shows a dim "Loading..." line; a query with no matches shows "No results". Neither is a row, so nothing is selectable, counted or acceptable.
 - Matched characters in each row are drawn bold and accent-tinted (bold only on the selected row); matching text is found with the same rules as ranking.
@@ -47,7 +47,7 @@ Exit codes tell a script what happened: 0 when an item was accepted, 2 when the 
 - Ctrl+L clears the query.
 - IPC items can declare `action` (plain Enter label), `actions` (alternates with `mods`, such as Cmd+Enter) and `confirm`. Cmd/Alt/Shift/Ctrl+Enter accepts only when the selected item has an action with exactly those modifiers (otherwise a beep) and the output gains `mods`. A footer bar lists the Enter action, up to two alternates and `Cmd+K Actions`. Cmd+K opens an action panel for the selected item (Enter runs the chosen row, Esc or Cmd+K goes back). `confirm` needs a second Enter within 4 seconds, with the prompt shown in the row.
 - A pid file in the temp dir prevents multiple instances per menu id.
-- When `menu_id` is set, the last query + selection are stored under `~/.cache/gmenu/<menu_id>/cache.yaml`. Cache dir is created 0700 and cache.yaml / pid files 0600.
+- When `menu_id` is set, the last query + selection are stored under `~/Library/Caches/gmenu/<menu_id>/cache.yaml` (or `$XDG_CACHE_HOME/gmenu/` when that is set). Cache dir is created 0700 and cache.yaml / pid files 0600.
 - With a `menu_id` and no initial query, the menu opens with the last query already typed. `--no-restore-query` (`restore_query: false`, `GMENU_RESTORE_QUERY=false`) starts empty instead. `--auto-accept` never fires on a restored query; it waits until you edit it.
 
 ## Run from a checkout
@@ -60,7 +60,7 @@ printf "alpha\nbravo\ncharlie\n" | zig build run
 If you run without stdin, zmenu exits with an error.
 
 ### Config + CLI
-Supported flags: `--menu-id/-m`, `--initial-query/-q`, `--restore-query`, `--no-restore-query`, `--search-method/-s`, `--preserve-order/-o`, `--no-levenshtein-fallback`, `--auto-accept`, `--terminal`, `--follow-stdin`, `--ipc-only`, `--numeric-selection-mode`, `--no-numeric-selection`, `--show-icons`, `--title/-t`, `--prompt/-p`, `--min-width`, `--min-height`, `--max-width`, `--max-height`, `--row-height`, `--field-height`, `--padding`, `--numeric-column-width`, `--icon-column-width`, `--alternate-rows`, `--background-color`, `--list-background-color`, `--field-background-color`, `--text-color`, `--secondary-text-color`, `--selection-color`, `--corner-radius`, `--no-vibrancy`, `--vibrancy=`, `--init-config`, `--render-bench`, `--startup-profile`.
+Supported flags: `--help/-h`, `--version/-V`, `--menu-id/-m`, `--initial-query/-q`, `--restore-query`, `--no-restore-query`, `--search-method/-s`, `--preserve-order/-o`, `--limit`, `--levenshtein-fallback`, `--no-levenshtein-fallback`, `--auto-accept`, `--accept-custom-selection`, `--no-custom-selection`, `--unique/-u`, `--no-unique`, `--terminal`, `--follow-stdin`, `--ipc-only`, `--numeric-selection-mode`, `--no-numeric-selection`, `--show-icons`, `--title/-t`, `--prompt/-p`, `--min-width`, `--min-height`, `--max-width`, `--max-height`, `--row-height`, `--field-height`, `--padding`, `--numeric-column-width`, `--icon-column-width`, `--alternate-rows`, `--background-color`, `--list-background-color`, `--field-background-color`, `--text-color`, `--secondary-text-color`, `--selection-color`, `--corner-radius`, `--no-vibrancy`, `--vibrancy=`, `--init-config`, `--render-bench`, `--startup-profile`.
 Environment overrides are listed under [Environment variables](#environment-variables).
 Rounded corners (14pt) and a translucent adaptive (`popover`) vibrancy material are on by default; disable
 with `--no-vibrancy` or set `corner_radius`/`vibrancy` in the config file.
@@ -94,17 +94,17 @@ Sizes are floating-point points.
 | `GMENU_ROW_HEIGHT` | Result row height | `34` |
 | `GMENU_FIELD_HEIGHT` | Search field height | `44` |
 | `GMENU_PADDING` | Window padding | `14` |
-| `GMENU_NUMERIC_COLUMN_WIDTH` | Numeric shortcut column width | `30` |
+| `GMENU_NUMERIC_COLUMN_WIDTH` | Numeric shortcut column width | `40` |
 | `GMENU_ICON_COLUMN_WIDTH` | Icon column width | `46` |
 | `GMENU_ALTERNATE_ROWS` | Alternating row backgrounds | `false` |
 | `GMENU_CORNER_RADIUS` | Window corner radius | `14` |
-| `GMENU_VIBRANCY` | Translucent `hudWindow` vibrancy background | `true` |
-| `GMENU_BACKGROUND_COLOR` | Window background color | dark (rgba 0.06, 0.07, 0.09, 0.98) |
-| `GMENU_LIST_BACKGROUND_COLOR` | Result list background color | dark (rgba 0.06, 0.07, 0.09, 0.98) |
-| `GMENU_FIELD_BACKGROUND_COLOR` | Search field background color | rgba 0.12, 0.13, 0.17, 1.0 |
-| `GMENU_TEXT_COLOR` | Primary text color | rgba 0.94, 0.95, 0.97, 1.0 |
-| `GMENU_SECONDARY_TEXT_COLOR` | Secondary text color | rgba 0.75, 0.77, 0.82, 1.0 |
-| `GMENU_SELECTION_COLOR` | Selected row highlight | accent blue (rgba 0.21, 0.38, 0.78, 0.95) |
+| `GMENU_VIBRANCY` | Translucent `popover` vibrancy background | `true` |
+| `GMENU_BACKGROUND_COLOR` | Window background color | system (follows Light/Dark) |
+| `GMENU_LIST_BACKGROUND_COLOR` | Result list background color | system (follows Light/Dark) |
+| `GMENU_FIELD_BACKGROUND_COLOR` | Search field background color | system (follows Light/Dark) |
+| `GMENU_TEXT_COLOR` | Primary text color | system (follows Light/Dark) |
+| `GMENU_SECONDARY_TEXT_COLOR` | Secondary text color | system (follows Light/Dark) |
+| `GMENU_SELECTION_COLOR` | Selected row highlight | system accent color |
 | `GMENU_SEARCH_METHOD` | `direct`, `fuzzy`, `fuzzy1`, `fuzzy3`, or `default` (= `fuzzy`) | `fuzzy` |
 | `GMENU_PRESERVE_ORDER` | Keep input order instead of sorting matches by score | `false` |
 | `GMENU_LEVENSHTEIN_FALLBACK` | Add edit-distance matches when fewer than 3 results match | `true` |
@@ -149,8 +149,8 @@ Example stdout:
 - Default window bounds are `800x450` with max `1920x1080` (override via config/env/flags).
 - Default row height is `34`, field height `44`, icon column `46`, numeric column `40`; tune via
   `row_height`, `field_height`, `icon_column_width`, and `numeric_column_width`.
-- Default `selection_color` is an accent blue that stays visible under vibrancy; set it to an empty
-  string to fall back to the system selection highlight.
+- Every color defaults to a system color: the selection highlight follows the macOS accent color
+  and the rest follow Light/Dark mode. Set a hex value to pin one.
 
 ### Migration from Go gmenu
 - Copy your existing `config.yaml` into the same gmenu config locations; ensure `search_method` is one of the supported values above.
