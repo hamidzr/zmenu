@@ -1,4 +1,5 @@
 const std = @import("std");
+const build_version = @import("src/build_version.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -9,9 +10,8 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    // --version reports the release version from build.zig.zon, the same one scripts/release.sh tags
     const build_options = b.addOptions();
-    build_options.addOption([]const u8, "version", @import("build.zig.zon").version);
+    build_options.addOption([]const u8, "version", buildVersion(b));
 
     const exe = b.addExecutable(.{
         .name = "zmenu",
@@ -74,4 +74,22 @@ pub fn build(b: *std.Build) void {
         }),
     });
     test_step.dependOn(&b.addRunArtifact(update_tests).step);
+}
+
+// --version: the build.zig.zon release version (the one scripts/release.sh tags), plus git build
+// metadata when this checkout is not exactly at that clean tag. Without a .git here (release
+// tarball, Homebrew stable) git fails and the plain version is used.
+fn buildVersion(b: *std.Build) []const u8 {
+    const version = @import("build.zig.zon").version;
+    // configure output is cached on build inputs; git state is not one, so reconfigure every build
+    b.graph.poisonCache();
+    const root = b.root.toString(b.allocator) catch @panic("OOM");
+    var code: u8 = undefined;
+    // -C plus an explicit .git keeps git from picking up a parent repository around a tarball
+    const out = b.runAllowFail(&.{
+        "git",                     "-C",     root,       "--git-dir=.git", "--work-tree=.", "describe", "--tags", "--match",
+        b.fmt("v{s}", .{version}), "--long", "--always", "--dirty",        "--abbrev=7",
+    }, &code, .ignore) catch return version;
+    const describe = std.mem.trim(u8, out, " \r\n");
+    return build_version.fromDescribe(b.allocator, version, describe) catch @panic("OOM");
 }
