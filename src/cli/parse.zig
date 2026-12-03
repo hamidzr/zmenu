@@ -39,10 +39,8 @@ pub fn describe(err: anyerror) ?[]const u8 {
 
 /// warning for a flag this build ignores; one line, no prefix or newline
 pub fn formatUnknownFlag(allocator: std.mem.Allocator, flag: []const u8) ![]u8 {
-    if (std.mem.startsWith(u8, flag, "--")) {
-        if (std.mem.indexOfScalar(u8, flag, '=')) |eq| {
-            return std.fmt.allocPrint(allocator, "ignoring unknown flag {s} (value flags take a separate argument: {s} {s}); see zmenu --help", .{ flag, flag[0..eq], flag[eq + 1 ..] });
-        }
+    if (std.mem.startsWith(u8, flag, "--") and std.mem.indexOfScalar(u8, flag, '=') != null) {
+        return std.fmt.allocPrint(allocator, "ignoring unknown flag {s} (most flags take no '=': pass a value as a separate argument); see zmenu --help", .{flag});
     }
     return std.fmt.allocPrint(allocator, "ignoring unknown flag {s}; see zmenu --help", .{flag});
 }
@@ -201,6 +199,6 @@ test "unknown flag warnings suggest the separate-value form" {
     try std.testing.expectEqualStrings("ignoring unknown flag --folow-stdin; see zmenu --help", msg);
     a.free(msg);
     msg = try formatUnknownFlag(a, "--padding=5");
-    try std.testing.expectEqualStrings("ignoring unknown flag --padding=5 (value flags take a separate argument: --padding 5); see zmenu --help", msg);
+    try std.testing.expectEqualStrings("ignoring unknown flag --padding=5 (most flags take no '=': pass a value as a separate argument); see zmenu --help", msg);
     a.free(msg);
 }
