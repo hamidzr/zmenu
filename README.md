@@ -65,7 +65,7 @@ Environment overrides are listed under [Environment variables](#environment-vari
 Rounded corners (14pt) and a translucent adaptive (`popover`) vibrancy material are on by default; disable
 with `--no-vibrancy` or set `corner_radius`/`vibrancy` in the config file.
 Theme colors accept hex strings like `#RRGGBB` or `#RRGGBBAA`. Empty/`none`/`default` (the default for every color) uses dynamic system colors: the selection follows the accent color, text follows Light/Dark mode, and the window switches with the system appearance. Size tuning is available via `field_height`, `padding`, and the column width settings.
-`--auto-accept` fires immediately in classic mode, waits for stdin EOF in `--follow-stdin`, and stays disabled in `--ipc-only` because that stream never naturally closes.
+`--auto-accept` fires immediately in classic mode, waits for stdin EOF in `--follow-stdin`, and stays disabled in `--ipc-only` because that stream never naturally closes. It never fires on a query restored from the cache until you edit it.
 A bad setting stops startup with exit 1 and one stderr line naming its source, such as `zmenu: --padding: needs a value` or `zmenu: <path> line 3: alternateRows: expected true or false ..., got "maybe"`. Unknown flags (for example `--folow-stdin`) only print a `zmenu: ignoring unknown flag` warning, so callers can pass flags a given build does not know.
 
 
