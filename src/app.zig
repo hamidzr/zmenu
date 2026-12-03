@@ -80,8 +80,8 @@ pub fn run(cli_config: appconfig.Config) !void {
 
     var items: []menu.MenuItem = &[_]menu.MenuItem{};
     if (!config.ipc_only and !config.follow_stdin) {
-        items = menu.readItems(allocator, config.unique) catch {
-            io_compat.stderrPrint("zmenu: stdin is empty\n", .{}) catch {};
+        items = menu.readItems(allocator, config.unique) catch |err| {
+            io_compat.stderrPrint("{s}\n", .{menu.readItemsErrorMessage(err)}) catch {};
             std.process.exit(exit_codes.unknown_error);
         };
     } else {

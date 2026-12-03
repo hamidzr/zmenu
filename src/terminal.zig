@@ -7,8 +7,8 @@ const io_compat = @import("io_compat.zig");
 const containsInsensitive = @import("search/util.zig").containsInsensitive;
 
 pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
-    const items = menu.readItems(allocator, config.unique) catch {
-        io_compat.stderrPrint("zmenu: stdin is empty\n", .{}) catch {};
+    const items = menu.readItems(allocator, config.unique) catch |err| {
+        io_compat.stderrPrint("{s}\n", .{menu.readItemsErrorMessage(err)}) catch {};
         std.process.exit(exit_codes.unknown_error);
     };
 

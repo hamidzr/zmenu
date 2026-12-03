@@ -107,7 +107,10 @@ pub fn parseItem(allocator: std.mem.Allocator, line: []const u8, index: usize) !
     return .{ .label = label_z, .index = index, .icon = null, .ipc_payload = null };
 }
 
+/// a terminal on stdin means nothing was piped in; reading would wait silently for Ctrl+D
 pub fn readItems(allocator: std.mem.Allocator, unique: bool) ![]MenuItem {
+    if (std.c.isatty(std.posix.STDIN_FILENO) == 1) return error.StdinIsTerminal;
+
     var input = try readStdinLines(allocator, stdin_max_bytes);
     defer input.deinit(allocator);
 
@@ -131,6 +134,17 @@ pub fn readItems(allocator: std.mem.Allocator, unique: bool) ![]MenuItem {
     if (items.items.len == 0) return error.NoInput;
 
     return items.toOwnedSlice(allocator);
+}
+
+/// stderr line for a failed readItems, worded for someone who just typed `zmenu`
+pub fn readItemsErrorMessage(err: anyerror) []const u8 {
+    return switch (err) {
+        error.StdinIsTerminal => "zmenu: nothing piped in; try: printf 'a\\nb\\n' | zmenu  (zmenu --help for more)",
+        error.NoInput => "zmenu: stdin is empty",
+        error.StreamTooLong => std.fmt.comptimePrint("zmenu: stdin is larger than {d} MiB", .{stdin_max_bytes / (1024 * 1024)}),
+        error.OutOfMemory => "zmenu: out of memory reading stdin",
+        else => "zmenu: unable to read stdin",
+    };
 }
 
 /// folded search text; an OOM falls back to the raw text
@@ -657,6 +671,13 @@ fn testItems(allocator: std.mem.Allocator, labels: []const [:0]const u8) ![]Menu
     const items = try allocator.alloc(MenuItem, labels.len);
     for (labels, 0..) |label, idx| items[idx] = .{ .label = label, .index = idx, .icon = null };
     return items;
+}
+
+test "readItems errors explain what to do" {
+    try std.testing.expect(std.mem.indexOf(u8, readItemsErrorMessage(error.StdinIsTerminal), "| zmenu") != null);
+    try std.testing.expectEqualStrings("zmenu: stdin is empty", readItemsErrorMessage(error.NoInput));
+    try std.testing.expectEqualStrings("zmenu: stdin is larger than 16 MiB", readItemsErrorMessage(error.StreamTooLong));
+    try std.testing.expectEqualStrings("zmenu: unable to read stdin", readItemsErrorMessage(error.BrokenPipe));
 }
 
 test "setItems dedupes labels when unique" {
