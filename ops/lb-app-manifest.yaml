@@ -1,0 +1,69 @@
+apiVersion: services.latentbyte.com/v1alpha1
+kind: App
+metadata:
+  slug: zmenu
+  displayName: zmenu
+spec:
+  environment: prod
+  # catalog product only: zmenu is a Homebrew CLI with no hosted app, auth or database
+  product:
+    title: "zmenu: a native dmenu alternative for macOS"
+    coolName: zmenu
+    status: public
+    gitRepoUrl: https://github.com/hamidzr/zmenu
+    audiences:
+      - developers
+      - macos-users
+    tagline: A fast fuzzy menu for the command line on macOS, written in Zig
+    description: |-
+      zmenu is a native dmenu alternative for macOS, written in Zig. Pipe in a list, search it in a popup over any app, and get the pick back on stdout.
+
+      ## Features
+
+      - Reads items from stdin or streams them from a running process over a local socket
+      - Fuzzy search with typo tolerant suggestions when few items match
+      - Native AppKit window with translucent background, themeable colors, sizes and optional icons
+      - Keyboard-first: Enter to accept, Esc to clear the search or cancel, Cmd+1 to Cmd+9 to pick one of the first nine rows, Tab and arrow keys to move
+      - Remembers the last query and selection for each menu
+      - Settings by command-line flag, `GMENU_*` environment variable or config file
+      - Minimal terminal mode for use without the window
+
+      ## Who it's for
+
+      Shell and script authors who want a dmenu or choose style picker on macOS, and tools that need a quick selection UI. It is the same menu that powers [Combo Switcher](/products/combo-switcher), a keyboard-first window switcher and app launcher for macOS.
+
+      ## From GMenu to zmenu
+
+      zmenu started in 2023 as GMenu, a menu written in Go, and was rewritten in Zig as a native AppKit app. GMenu and zmenu are one product: zmenu still reads `GMENU_*` environment variables and the GMenu config locations, so existing setups keep working.
+
+      ## Install
+
+      Install with Homebrew: `brew install latentbyte/tap/zmenu`. It builds from source, so it needs the Xcode Command Line Tools. Then try `printf "alpha\nbravo\n" | zmenu`. If you installed Combo Switcher with Homebrew, you already have zmenu: its formula includes it, and Homebrew won't install both because each one ships a `zmenu` binary. To build from a checkout instead, install Zig 0.17 and just, clone the repository and run `just install`, which puts `zmenu` and `zmenuctl` in `~/.local/bin`.
+
+      [Source code on GitHub](https://github.com/hamidzr/zmenu)
+
+      ## FAQ
+
+      ### Is zmenu a dmenu alternative for Mac?
+
+      Yes. dmenu draws on X11, so on a Mac it needs XQuartz. zmenu works the same way in a native AppKit window: it reads lines on stdin, filters them as you type and prints the choice to stdout. A script that pipes a list into dmenu and reads the answer back usually only needs the command name changed. `-p` sets the prompt as in dmenu; other dmenu flags such as `-l` and `-fn` have no zmenu equivalent.
+
+      ### Is there a Homebrew formula for zmenu?
+
+      Yes. `brew install latentbyte/tap/zmenu` builds zmenu from source; Homebrew fetches Zig for the build, and you need the Xcode Command Line Tools. There are no prebuilt binaries. You get two programs: `zmenu`, the menu, and `zmenuctl`, which sends items to a running menu. Combo Switcher's formula already includes both, so Homebrew refuses to install zmenu next to it.
+
+      ### Does zmenu work on Linux or Windows?
+
+      No, zmenu is macOS only. The program links Apple's AppKit and Foundation frameworks, and terminal mode is part of the same program, so it needs a Mac too.
+
+      ### How does my script know whether the user picked something or cancelled?
+
+      When the user presses Enter, `zmenu` prints the chosen line to stdout and exits with code 0. If the user typed a search, the first Esc only clears it. Esc on an empty search, or clicking away from the window, exits with code 2 and prints nothing, and empty stdin exits with code 1. If nothing matches, Enter prints the typed text unless you set `GMENU_ACCEPT_CUSTOM_SELECTION=false`.
+
+      ### Can I update the list while the menu is open?
+
+      Yes. Start `zmenu` with a `--menu-id`, then use `zmenuctl --menu-id <id> set`, `append` or `prepend` to change the items over a local Unix socket. You can also pass `--follow-stdin` to keep reading new lines from stdin, or `--ipc-only` to print the whole JSON item, including its id, when the user picks it.
+
+      ### Where does zmenu look for its config file, and does my old GMenu config still work?
+
+      It reads `config.yaml` from `~/.config/gmenu`, `~/.gmenu` or `~/Library/Application Support/gmenu`, with an optional per-menu file in a subfolder named after the menu id. Run `zmenu --init-config` to write a default file to `~/.config/gmenu/config.yaml`. Configs from the Go version work in the same locations, but the `exact` and `regex` search methods are gone, so switch to `direct` or `fuzzy`.
