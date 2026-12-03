@@ -2,9 +2,10 @@ const std = @import("std");
 const appconfig = @import("config.zig");
 const pid = @import("pid.zig");
 const menu = @import("menu.zig");
+const search = @import("search.zig");
+const accept = @import("accept.zig");
 const exit_codes = @import("exit_codes.zig");
 const io_compat = @import("io_compat.zig");
-const containsInsensitive = @import("search/util.zig").containsInsensitive;
 
 pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
     const code = try session(config, allocator);
@@ -36,34 +37,21 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     };
     defer std.posix.tcsetattr(tty.handle, .NOW, original_term) catch {};
 
-    var input = std.ArrayList(u8).empty;
-    defer input.deinit(allocator);
-    if (config.initial_query.len > 0) {
-        try input.appendSlice(allocator, config.initial_query);
-    }
+    var ui = try Session.init(allocator, items, config);
+    defer ui.deinit(allocator);
 
-    try renderMatches(&tty, config.placeholder, input.items, items, config.numeric_selection_mode);
+    try render(&tty, config.placeholder, &ui);
 
+    var source = TtySource{ .fd = tty.handle };
     while (true) {
-        const ch = io_compat.readByte(tty.handle) catch return exit_codes.unknown_error;
-
-        switch (ch) {
-            '\r', '\n' => break,
-            127, 8 => {
-                if (input.items.len > 0) {
-                    input.items.len -= 1;
-                    try renderMatches(&tty, config.placeholder, input.items, items, config.numeric_selection_mode);
-                }
-            },
-            3 => {
+        const key = decodeKey(&source) catch return exit_codes.unknown_error;
+        switch (try ui.handle(allocator, key)) {
+            .idle => {},
+            .redraw => try render(&tty, config.placeholder, &ui),
+            .accept => break,
+            .cancel => {
                 io_compat.filePrint(tty, "\r\n{s}Input cancelled\r\n", .{config.placeholder}) catch {};
                 return exit_codes.user_canceled;
-            },
-            else => {
-                if (ch >= 32 and ch <= 126) {
-                    try input.append(allocator, ch);
-                    try renderMatches(&tty, config.placeholder, input.items, items, config.numeric_selection_mode);
-                }
             },
         }
     }
@@ -72,7 +60,7 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     io_compat.filePrint(tty, "\x1b[2J\x1b[H", .{}) catch {};
     // cooked mode again so a newline on a terminal stdout or stderr returns the cursor
     std.posix.tcsetattr(tty.handle, .NOW, original_term) catch {};
-    const picked = pick(items, input.items, config.accept_custom_selection) orelse {
+    const picked = ui.pick(allocator) orelse {
         io_compat.stderrPrint("zmenu: no matches\n", .{}) catch {};
         return exit_codes.unknown_error;
     };
@@ -80,14 +68,168 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     return exit_codes.no_error;
 }
 
-/// first case-insensitive substring match, else the typed query when custom selection is on
-fn pick(items: []const menu.MenuItem, query: []const u8, accept_custom_selection: bool) ?[]const u8 {
-    for (items) |item| {
-        if (containsInsensitive(item.label, query)) return item.label;
-    }
-    if (accept_custom_selection and query.len > 0) return query;
-    return null;
+pub const Key = union(enum) {
+    char: u8,
+    up,
+    down,
+    enter,
+    backspace,
+    cancel,
+    /// a byte or sequence with no binding
+    none,
+};
+
+/// how long a lone Esc waits for the rest of an escape sequence
+const escape_timeout_ms: i32 = 50;
+/// longest CSI sequence read before giving up on it
+const csi_max_len: usize = 16;
+
+/// Reads one key from `source`, which has `byte() !u8` and `byteWithin(ms) !?u8`
+/// (null when nothing arrived in time). Arrows, Tab, Shift-Tab and Ctrl-N/P
+/// move; a bare Esc (nothing following within the timeout) or Ctrl-C cancels.
+pub fn decodeKey(source: anytype) !Key {
+    const ch = try source.byte();
+    return switch (ch) {
+        '\r', '\n' => .enter,
+        127, 8 => .backspace,
+        3 => .cancel,
+        '\t', 14 => .down,
+        16 => .up,
+        0x1b => decodeEscape(source),
+        32...126 => .{ .char = ch },
+        else => .none,
+    };
 }
+
+fn decodeEscape(source: anytype) !Key {
+    const next = try source.byteWithin(escape_timeout_ms) orelse return .cancel;
+    switch (next) {
+        // Esc Esc: the second press is not the start of a sequence
+        0x1b => return .cancel,
+        // SS3 arrows (application cursor mode)
+        'O' => {
+            const final = try source.byteWithin(escape_timeout_ms) orelse return .none;
+            return arrowKey(final);
+        },
+        // CSI: parameter and intermediate bytes, then one final byte in 0x40..0x7e
+        '[' => {
+            var len: usize = 0;
+            while (len < csi_max_len) : (len += 1) {
+                const b = try source.byteWithin(escape_timeout_ms) orelse return .none;
+                if (b >= 0x40 and b <= 0x7e) return if (b == 'Z') .up else arrowKey(b);
+            }
+            return .none;
+        },
+        // Alt+key and anything else: no binding
+        else => return .none,
+    }
+}
+
+fn arrowKey(final: u8) Key {
+    return switch (final) {
+        'A' => .up,
+        'B' => .down,
+        else => .none,
+    };
+}
+
+const TtySource = struct {
+    fd: std.posix.fd_t,
+
+    fn byte(self: *TtySource) !u8 {
+        return io_compat.readByte(self.fd);
+    }
+
+    fn byteWithin(self: *TtySource, timeout_ms: i32) !?u8 {
+        var fds = [_]std.posix.pollfd{.{ .fd = self.fd, .events = std.posix.POLL.IN, .revents = 0 }};
+        if (try std.posix.poll(&fds, timeout_ms) == 0) return null;
+        return try io_compat.readByte(self.fd);
+    }
+};
+
+/// Query, rows and selection as plain state the key loop drives. Filtering and
+/// ranking are the GUI's: `menu.Model` with the configured search options.
+pub const Session = struct {
+    model: menu.Model,
+    query: std.ArrayList(u8),
+    search: search.Options,
+    numeric_selection_mode: appconfig.NumericSelectionMode,
+    accept_custom_selection: bool,
+
+    pub const Step = enum { idle, redraw, accept, cancel };
+
+    /// takes ownership of `items`
+    pub fn init(allocator: std.mem.Allocator, items: []menu.MenuItem, config: appconfig.Config) !Session {
+        // readItems already dropped duplicates when `unique` is set
+        var model = try menu.Model.init(allocator, items, false);
+        errdefer model.deinit(allocator);
+        var query: std.ArrayList(u8) = .empty;
+        try query.appendSlice(allocator, config.initial_query);
+        var ui: Session = .{
+            .model = model,
+            .query = query,
+            .search = config.search,
+            .numeric_selection_mode = config.numeric_selection_mode,
+            .accept_custom_selection = config.accept_custom_selection,
+        };
+        ui.refilter();
+        return ui;
+    }
+
+    pub fn deinit(self: *Session, allocator: std.mem.Allocator) void {
+        self.query.deinit(allocator);
+        self.model.deinit(allocator);
+    }
+
+    fn refilter(self: *Session) void {
+        self.model.applyFilter(self.query.items, self.search);
+    }
+
+    /// digits pick a row only while the hints are drawn
+    pub fn numericEnabled(self: *const Session) bool {
+        return appconfig.numericSelectionEnabledForMode(self.numeric_selection_mode, self.model.rowCount(), self.query.items);
+    }
+
+    pub fn handle(self: *Session, allocator: std.mem.Allocator, key: Key) !Step {
+        switch (key) {
+            .none => return .idle,
+            .enter => return .accept,
+            .cancel => return .cancel,
+            .up, .down => {
+                if (self.model.rowCount() == 0) return .idle;
+                self.model.moveSelection(if (key == .up) -1 else 1);
+                return .redraw;
+            },
+            .backspace => {
+                if (self.query.items.len == 0) return .idle;
+                self.query.items.len -= 1;
+                self.refilter();
+                return .redraw;
+            },
+            .char => |ch| {
+                if (ch >= '1' and ch <= '9' and self.numericEnabled()) {
+                    const n: usize = ch - '0';
+                    if (n <= @min(self.model.rowCount(), appconfig.numeric_shortcut_max)) {
+                        self.model.selected = @intCast(n - 1);
+                        return .accept;
+                    }
+                }
+                try self.query.append(allocator, ch);
+                self.refilter();
+                return .redraw;
+            },
+        }
+    }
+
+    /// what accepting prints: the selected row, else the typed query when custom
+    /// selection is on; null when there is nothing to accept
+    pub fn pick(self: *Session, arena: std.mem.Allocator) ?[]const u8 {
+        return switch (accept.decide(arena, &self.model, false, self.accept_custom_selection, self.query.items, .{})) {
+            .ignore => null,
+            .output => |out| out.output,
+        };
+    }
+};
 
 fn enableRawMode(fd: std.posix.fd_t) !std.posix.termios {
     const term = try std.posix.tcgetattr(fd);
@@ -120,38 +262,24 @@ fn enableRawMode(fd: std.posix.fd_t) !std.posix.termios {
     return term;
 }
 
-fn renderMatches(
-    tty: *std.Io.File,
-    prompt: [:0]const u8,
-    query: []const u8,
-    items: []menu.MenuItem,
-    numeric_selection_mode: appconfig.NumericSelectionMode,
-) !void {
+fn render(tty: *std.Io.File, prompt: [:0]const u8, ui: *Session) !void {
     try io_compat.filePrint(tty, "\x1b[2J\x1b[H", .{});
-    try io_compat.filePrint(tty, "{s}: {s}\r\n", .{ prompt, query });
+    try io_compat.filePrint(tty, "{s}: {s}\r\n", .{ prompt, ui.query.items });
     try io_compat.filePrint(tty, "--------------------------------\r\n", .{});
 
-    var total_matches: usize = 0;
-    for (items) |item| {
-        if (containsInsensitive(item.label, query)) {
-            total_matches += 1;
-        }
-    }
-    const numeric_enabled = appconfig.numericSelectionEnabledForMode(numeric_selection_mode, total_matches, query);
-
-    var match_index: usize = 0;
-    for (items) |item| {
-        if (containsInsensitive(item.label, query)) {
-            match_index += 1;
-            if (numeric_enabled and match_index <= appconfig.numeric_shortcut_max) {
-                try io_compat.filePrint(tty, "{d}. {f}\r\n", .{ match_index, printable(item.label) });
-            } else {
-                try io_compat.filePrint(tty, "{f}\r\n", .{printable(item.label)});
-            }
+    const numeric_enabled = ui.numericEnabled();
+    const selected = ui.model.selectedRow();
+    for (0..ui.model.rowCount()) |row| {
+        const marker = if (selected == row) "> " else "  ";
+        const label = printable(ui.model.rowLabel(row));
+        if (numeric_enabled and row < appconfig.numeric_shortcut_max) {
+            try io_compat.filePrint(tty, "{s}{d}. {f}\r\n", .{ marker, row + 1, label });
+        } else {
+            try io_compat.filePrint(tty, "{s}{f}\r\n", .{ marker, label });
         }
     }
 
-    if (match_index == 0) {
+    if (ui.model.rowCount() == 0) {
         try io_compat.filePrint(tty, "(no matches)\r\n", .{});
     }
     try io_compat.filePrint(tty, "--------------------------------\r\n", .{});
@@ -174,14 +302,147 @@ test printable {
     try std.testing.expectFmt("caf\xc3\xa9", "{f}", .{printable("caf\xc3\xa9")});
 }
 
-test pick {
-    var items = [_]menu.MenuItem{
-        .{ .label = "Alpha", .index = 0, .icon = null, .ipc_payload = null },
-        .{ .label = "beta", .index = 1, .icon = null, .ipc_payload = null },
-    };
-    try std.testing.expectEqualStrings("Alpha", pick(&items, "", false).?);
-    try std.testing.expectEqualStrings("beta", pick(&items, "ET", false).?);
-    try std.testing.expectEqualStrings("zzz", pick(&items, "zzz", true).?);
-    try std.testing.expect(pick(&items, "zzz", false) == null);
-    try std.testing.expect(pick(&.{}, "", true) == null);
+/// bytes as they arrive; a gap (`timeout`) is where a timed read gets nothing
+const FakeSource = struct {
+    bytes: []const u8,
+    pos: usize = 0,
+
+    const timeout: u8 = 0xff;
+
+    fn byte(self: *FakeSource) !u8 {
+        while (self.pos < self.bytes.len) {
+            const b = self.bytes[self.pos];
+            self.pos += 1;
+            if (b != timeout) return b;
+        }
+        return error.EndOfStream;
+    }
+
+    fn byteWithin(self: *FakeSource, _: i32) !?u8 {
+        if (self.pos >= self.bytes.len) return null;
+        const b = self.bytes[self.pos];
+        self.pos += 1;
+        return if (b == timeout) null else b;
+    }
+};
+
+fn expectKeys(bytes: []const u8, expected: []const Key) !void {
+    var source = FakeSource{ .bytes = bytes };
+    for (expected) |want| try std.testing.expectEqual(want, try decodeKey(&source));
+    try std.testing.expectError(error.EndOfStream, decodeKey(&source));
+}
+
+test "decodeKey reads arrows instead of typing them" {
+    try expectKeys("\x1b[A\x1b[B", &.{ .up, .down });
+    try expectKeys("\x1bOA\x1bOB", &.{ .up, .down });
+    // modified arrows still move; other CSI keys do nothing
+    try expectKeys("\x1b[1;5A\x1b[3~\x1b[C", &.{ .up, .none, .none });
+    try expectKeys("\t\x1b[Z\x0e\x10", &.{ .down, .up, .down, .up });
+    try expectKeys("a\r\x7f", &.{ .{ .char = 'a' }, .enter, .backspace });
+}
+
+test "decodeKey cancels on a bare Esc and Ctrl-C" {
+    try expectKeys("\x1b", &.{.cancel});
+    try expectKeys("\x1b\xffa", &.{ .cancel, .{ .char = 'a' } });
+    try expectKeys("\x1b\x1b", &.{.cancel});
+    try expectKeys("\x03", &.{.cancel});
+    // Alt+key has no binding and is not typed
+    try expectKeys("\x1bx", &.{.none});
+    // a truncated sequence is dropped, not typed
+    try expectKeys("\x1b[\xff1", &.{ .none, .{ .char = '1' } });
+}
+
+fn testSession(allocator: std.mem.Allocator, labels: []const [:0]const u8, config: appconfig.Config) !Session {
+    const items = try allocator.alloc(menu.MenuItem, labels.len);
+    for (labels, 0..) |label, idx| items[idx] = .{ .label = label, .index = idx, .icon = null };
+    return Session.init(allocator, items, config);
+}
+
+fn typeText(ui: *Session, allocator: std.mem.Allocator, text: []const u8) !void {
+    for (text) |ch| try std.testing.expectEqual(Session.Step.redraw, try ui.handle(allocator, .{ .char = ch }));
+}
+
+test "Session arrows move the selection and Enter prints it" {
+    const allocator = std.testing.allocator;
+    var ui = try testSession(allocator, &.{ "alpha", "beta", "gamma" }, appconfig.defaults());
+    defer ui.deinit(allocator);
+
+    try std.testing.expectEqual(Session.Step.redraw, try ui.handle(allocator, .down));
+    try std.testing.expectEqual(Session.Step.redraw, try ui.handle(allocator, .down));
+    try std.testing.expectEqualStrings("gamma", ui.pick(allocator).?);
+    // wraps like the GUI
+    _ = try ui.handle(allocator, .down);
+    try std.testing.expectEqualStrings("alpha", ui.pick(allocator).?);
+    _ = try ui.handle(allocator, .up);
+    try std.testing.expectEqualStrings("gamma", ui.pick(allocator).?);
+    try std.testing.expectEqual(Session.Step.accept, try ui.handle(allocator, .enter));
+    try std.testing.expectEqual(Session.Step.cancel, try ui.handle(allocator, .cancel));
+    try std.testing.expectEqual(Session.Step.idle, try ui.handle(allocator, .none));
+}
+
+test "Session digits pick while hints show and type otherwise" {
+    const allocator = std.testing.allocator;
+    var ui = try testSession(allocator, &.{ "one", "two", "three" }, appconfig.defaults());
+    defer ui.deinit(allocator);
+
+    try std.testing.expect(ui.numericEnabled());
+    try std.testing.expectEqual(Session.Step.accept, try ui.handle(allocator, .{ .char = '2' }));
+    try std.testing.expectEqualStrings("two", ui.pick(allocator).?);
+
+    // past the last row the digit is typed
+    try std.testing.expectEqual(Session.Step.redraw, try ui.handle(allocator, .{ .char = '7' }));
+    try std.testing.expectEqualStrings("7", ui.query.items);
+    // a query ending in a digit turns the hints off, so the next digit types too
+    try std.testing.expect(!ui.numericEnabled());
+    try std.testing.expectEqual(Session.Step.redraw, try ui.handle(allocator, .{ .char = '1' }));
+    try std.testing.expectEqualStrings("71", ui.query.items);
+}
+
+test "Session digits type when numeric selection is off" {
+    const allocator = std.testing.allocator;
+    var config = appconfig.defaults();
+    config.numeric_selection_mode = .off;
+    var ui = try testSession(allocator, &.{ "a1", "b2" }, config);
+    defer ui.deinit(allocator);
+
+    try typeText(&ui, allocator, "2");
+    try std.testing.expectEqualStrings("b2", ui.pick(allocator).?);
+}
+
+test "Session ranks with the configured search method" {
+    const allocator = std.testing.allocator;
+    const labels = [_][:0]const u8{ "xbrowser", "Brave" };
+
+    var fuzzy = try testSession(allocator, &labels, appconfig.defaults());
+    defer fuzzy.deinit(allocator);
+    try typeText(&fuzzy, allocator, "brv");
+    try std.testing.expectEqual(@as(usize, 1), fuzzy.model.rowCount());
+    try std.testing.expectEqualStrings("Brave", fuzzy.pick(allocator).?);
+
+    var config = appconfig.defaults();
+    config.search.method = .direct;
+    var direct = try testSession(allocator, &labels, config);
+    defer direct.deinit(allocator);
+    try typeText(&direct, allocator, "brv");
+    try std.testing.expectEqual(@as(usize, 0), direct.model.rowCount());
+}
+
+test "Session backspace, initial query and custom selection" {
+    const allocator = std.testing.allocator;
+    var config = appconfig.defaults();
+    config.initial_query = "zz";
+    var ui = try testSession(allocator, &.{ "Alpha", "beta" }, config);
+    defer ui.deinit(allocator);
+
+    try std.testing.expectEqual(@as(usize, 0), ui.model.rowCount());
+    try std.testing.expectEqualStrings("zz", ui.pick(allocator).?);
+    ui.accept_custom_selection = false;
+    try std.testing.expect(ui.pick(allocator) == null);
+
+    _ = try ui.handle(allocator, .backspace);
+    _ = try ui.handle(allocator, .backspace);
+    try std.testing.expectEqual(Session.Step.idle, try ui.handle(allocator, .backspace));
+    try std.testing.expectEqualStrings("Alpha", ui.pick(allocator).?);
+    try typeText(&ui, allocator, "ET");
+    try std.testing.expectEqualStrings("beta", ui.pick(allocator).?);
 }
