@@ -80,7 +80,7 @@ pub const Key = union(enum) {
 };
 
 /// how long a lone Esc waits for the rest of an escape sequence
-const escape_timeout_ms: i32 = 50;
+const escape_timeout_ms: i32 = 100;
 /// longest CSI sequence read before giving up on it
 const csi_max_len: usize = 16;
 
@@ -226,7 +226,7 @@ pub const Session = struct {
     pub fn pick(self: *Session, arena: std.mem.Allocator) ?[]const u8 {
         return switch (accept.decide(arena, &self.model, false, self.accept_custom_selection, self.query.items, .{})) {
             .ignore => null,
-            .output => |out| out.output,
+            .output => |out| if (out.output.len == 0) null else out.output,
         };
     }
 };
@@ -269,7 +269,11 @@ fn render(tty: *std.Io.File, prompt: [:0]const u8, ui: *Session) !void {
 
     const numeric_enabled = ui.numericEnabled();
     const selected = ui.model.selectedRow();
-    for (0..ui.model.rowCount()) |row| {
+    const count = ui.model.rowCount();
+    // header and rules take four lines; the rest shows the rows around the selection
+    const visible = @max(1, ttyRows(tty.handle) -| 4);
+    const first = windowStart(selected, count, visible);
+    for (first..@min(count, first + visible)) |row| {
         const marker = if (selected == row) "> " else "  ";
         const label = printable(ui.model.rowLabel(row));
         if (numeric_enabled and row < appconfig.numeric_shortcut_max) {
@@ -283,6 +287,28 @@ fn render(tty: *std.Io.File, prompt: [:0]const u8, ui: *Session) !void {
         try io_compat.filePrint(tty, "(no matches)\r\n", .{});
     }
     try io_compat.filePrint(tty, "--------------------------------\r\n", .{});
+}
+
+/// terminal height in lines, unbounded when the tty does not say
+fn ttyRows(fd: std.posix.fd_t) usize {
+    var ws: std.posix.winsize = undefined;
+    if (std.c.ioctl(fd, @intCast(std.c.T.IOCGWINSZ), &ws) != 0 or ws.row == 0) return std.math.maxInt(usize);
+    return ws.row;
+}
+
+/// first row drawn when `visible` rows fit: the top, or scrolled so the selection is the last drawn
+pub fn windowStart(selected: ?usize, count: usize, visible: usize) usize {
+    const row = selected orelse return 0;
+    if (count <= visible or row < visible) return 0;
+    return row + 1 - visible;
+}
+
+test windowStart {
+    try std.testing.expectEqual(@as(usize, 0), windowStart(null, 100, 10));
+    try std.testing.expectEqual(@as(usize, 0), windowStart(9, 100, 10));
+    try std.testing.expectEqual(@as(usize, 1), windowStart(10, 100, 10));
+    try std.testing.expectEqual(@as(usize, 90), windowStart(99, 100, 10));
+    try std.testing.expectEqual(@as(usize, 0), windowStart(4, 5, 10));
 }
 
 /// labels come from stdin, so escape sequences in them must not reach the tty
@@ -350,6 +376,9 @@ test "decodeKey cancels on a bare Esc and Ctrl-C" {
     try expectKeys("\x1bx", &.{.none});
     // a truncated sequence is dropped, not typed
     try expectKeys("\x1b[\xff1", &.{ .none, .{ .char = '1' } });
+    try expectKeys("\x1bO\xffA", &.{ .none, .{ .char = 'A' } });
+    // an endless CSI stops at its cap; the rest arrives as keys
+    try expectKeys("\x1b[0000000000000000A", &.{ .none, .{ .char = 'A' } });
 }
 
 fn testSession(allocator: std.mem.Allocator, labels: []const [:0]const u8, config: appconfig.Config) !Session {
@@ -445,4 +474,27 @@ test "Session backspace, initial query and custom selection" {
     try std.testing.expectEqualStrings("Alpha", ui.pick(allocator).?);
     try typeText(&ui, allocator, "ET");
     try std.testing.expectEqualStrings("beta", ui.pick(allocator).?);
+}
+
+test "Session with no rows ignores arrows and has nothing to accept" {
+    const allocator = std.testing.allocator;
+    var ui = try testSession(allocator, &.{}, appconfig.defaults());
+    defer ui.deinit(allocator);
+
+    try std.testing.expectEqual(Session.Step.idle, try ui.handle(allocator, .down));
+    try std.testing.expectEqual(Session.Step.idle, try ui.handle(allocator, .up));
+    // custom selection is on, but an empty query is not a pick
+    try std.testing.expect(ui.pick(allocator) == null);
+}
+
+test "Session numeric mode on caps digit picks at nine rows" {
+    const allocator = std.testing.allocator;
+    var config = appconfig.defaults();
+    config.numeric_selection_mode = .on;
+    var ui = try testSession(allocator, &.{ "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11" }, config);
+    defer ui.deinit(allocator);
+
+    try std.testing.expect(ui.numericEnabled());
+    try std.testing.expectEqual(Session.Step.accept, try ui.handle(allocator, .{ .char = '9' }));
+    try std.testing.expectEqualStrings("r9", ui.pick(allocator).?);
 }
