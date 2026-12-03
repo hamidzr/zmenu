@@ -124,7 +124,7 @@ echo '{"v":3,"cmd":"set","items":[{"id":"a","label":"A"}]}' | zmenuctl --menu-id
 
 `--json` reads one raw protocol message from stdin, checks that it parses, and sends it unchanged.
 
-`zmenu --version` prints `zmenu` and a line `ipc-protocol 3`, the IPC protocol version this build speaks (a client such as combo-switcher doctor can check compatibility). It exits before any AppKit setup.
+`zmenu --version` prints `zmenu <version>` (for example `zmenu 0.1.0`, from `build.zig.zon`) and a line `ipc-protocol 3`, the IPC protocol version this build speaks (a client such as combo-switcher doctor can check compatibility). It exits before any AppKit setup.
 
 Protocol v3 adds optional subtitle, detail and keywords text, kinds with search scopes, calc, prefix and fallback template rows, and a loading flag; see `IPC_PROTOCOL.md`.
 

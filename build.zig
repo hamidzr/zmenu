@@ -9,6 +9,10 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    // --version reports the release version from build.zig.zon, the same one scripts/release.sh tags
+    const build_options = b.addOptions();
+    build_options.addOption([]const u8, "version", @import("build.zig.zon").version);
+
     const exe = b.addExecutable(.{
         .name = "zmenu",
         .root_module = b.createModule(.{
@@ -18,6 +22,7 @@ pub fn build(b: *std.Build) void {
             .link_libc = true,
             .imports = &.{
                 .{ .name = "objc", .module = objc_dep.module("objc") },
+                .{ .name = "build_options", .module = build_options.createModule() },
             },
         }),
     });

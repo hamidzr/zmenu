@@ -1,5 +1,6 @@
 const std = @import("std");
 const appconfig = @import("config.zig");
+const build_options = @import("build_options");
 const args = @import("cli/args.zig");
 const config_file = @import("cli/config_file.zig");
 const env = @import("cli/env.zig");
@@ -16,7 +17,7 @@ pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args) !appconf
     }
 
     if (args.hasFlag(argv, "--version") or args.hasFlag(argv, "-V")) {
-        io_compat.stdoutPrint("zmenu\nipc-protocol {d}\n", .{ipc.protocol_version}) catch {};
+        io_compat.stdoutPrint("zmenu {s}\nipc-protocol {d}\n", .{ build_options.version, ipc.protocol_version }) catch {};
         std.process.exit(0);
     }
 
@@ -43,7 +44,7 @@ fn printHelp() void {
         \\
         \\Flags:
         \\  -h, --help                  Show this help text
-        \\  -V, --version               Show the IPC protocol version
+        \\  -V, --version               Show the version and IPC protocol version
         \\  -m, --menu-id <id>           Menu ID namespace
         \\  -q, --initial-query <text>   Pre-filled search query
         \\  -t, --title <text>           Window title
