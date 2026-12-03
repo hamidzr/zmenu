@@ -7,6 +7,12 @@ const io_compat = @import("io_compat.zig");
 const containsInsensitive = @import("search/util.zig").containsInsensitive;
 
 pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
+    const code = try session(config, allocator);
+    if (code != exit_codes.no_error) std.process.exit(code);
+}
+
+/// owns the pid file and raw tty mode, so its defers run before run() exits
+fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     const items = menu.readItems(allocator, config.unique) catch |err| {
         io_compat.stderrPrint("{s}\n", .{menu.readItemsErrorMessage(err)}) catch {};
         std.process.exit(exit_codes.unknown_error);
@@ -20,13 +26,13 @@ pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
 
     var tty = io_compat.openFileAbsolute("/dev/tty", .{ .mode = .read_write }) catch {
         io_compat.stderrPrint("zmenu: unable to open tty\n", .{}) catch {};
-        std.process.exit(exit_codes.unknown_error);
+        return exit_codes.unknown_error;
     };
     defer io_compat.closeFile(tty);
 
     const original_term = enableRawMode(tty.handle) catch {
         io_compat.stderrPrint("zmenu: unable to enter raw mode\n", .{}) catch {};
-        std.process.exit(exit_codes.unknown_error);
+        return exit_codes.unknown_error;
     };
     defer std.posix.tcsetattr(tty.handle, .NOW, original_term) catch {};
 
@@ -38,20 +44,11 @@ pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
 
     try renderMatches(&tty, config.placeholder, input.items, items, config.numeric_selection_mode);
 
-    var final_query: []const u8 = input.items;
-    var exit_code: ?u8 = null;
-
     while (true) {
-        const ch = io_compat.readByte(tty.handle) catch {
-            exit_code = exit_codes.unknown_error;
-            break;
-        };
+        const ch = io_compat.readByte(tty.handle) catch return exit_codes.unknown_error;
 
         switch (ch) {
-            '\r', '\n' => {
-                final_query = input.items;
-                break;
-            },
+            '\r', '\n' => break,
             127, 8 => {
                 if (input.items.len > 0) {
                     input.items.len -= 1;
@@ -60,8 +57,7 @@ pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
             },
             3 => {
                 io_compat.filePrint(tty, "\r\n{s}Input cancelled\r\n", .{config.placeholder}) catch {};
-                exit_code = exit_codes.user_canceled;
-                break;
+                return exit_codes.user_canceled;
             },
             else => {
                 if (ch >= 32 and ch <= 126) {
@@ -72,32 +68,25 @@ pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
         }
     }
 
-    if (exit_code != null) {
-        std.posix.tcsetattr(tty.handle, .NOW, original_term) catch {};
-        std.process.exit(exit_code.?);
-    }
+    // the menu was drawn on the tty, so clear it there; stdout carries only the pick
+    io_compat.filePrint(tty, "\x1b[2J\x1b[H", .{}) catch {};
+    // cooked mode again so a newline on a terminal stdout or stderr returns the cursor
+    std.posix.tcsetattr(tty.handle, .NOW, original_term) catch {};
+    const picked = pick(items, input.items, config.accept_custom_selection) orelse {
+        io_compat.stderrPrint("zmenu: no matches\n", .{}) catch {};
+        return exit_codes.unknown_error;
+    };
+    io_compat.stdoutPrint("{s}\n", .{picked}) catch return exit_codes.unknown_error;
+    return exit_codes.no_error;
+}
 
-    var match_count: usize = 0;
-    var first_match: ?[]const u8 = null;
+/// first case-insensitive substring match, else the typed query when custom selection is on
+fn pick(items: []const menu.MenuItem, query: []const u8, accept_custom_selection: bool) ?[]const u8 {
     for (items) |item| {
-        if (containsInsensitive(item.label, final_query)) {
-            match_count += 1;
-            if (first_match == null) {
-                first_match = item.label;
-            }
-        }
+        if (containsInsensitive(item.label, query)) return item.label;
     }
-
-    if (match_count == 0) {
-        io_compat.stderrPrint("No matches found\n", .{}) catch {};
-        return;
-    }
-    if (match_count > 1) {
-        io_compat.stderrPrint("Multiple matches found. Picking the first one.\n", .{}) catch {};
-    }
-
-    io_compat.stdoutPrint("\x1b[2J\x1b[H", .{}) catch {};
-    io_compat.stdoutPrint("{s}", .{first_match.?}) catch {};
+    if (accept_custom_selection and query.len > 0) return query;
+    return null;
 }
 
 fn enableRawMode(fd: std.posix.fd_t) !std.posix.termios {
@@ -183,4 +172,16 @@ fn formatPrintable(text: []const u8, writer: *std.Io.Writer) std.Io.Writer.Error
 test printable {
     try std.testing.expectFmt("a?]52;c;eA==?b", "{f}", .{printable("a\x1b]52;c;eA==\x07b")});
     try std.testing.expectFmt("caf\xc3\xa9", "{f}", .{printable("caf\xc3\xa9")});
+}
+
+test pick {
+    var items = [_]menu.MenuItem{
+        .{ .label = "Alpha", .index = 0, .icon = null, .ipc_payload = null },
+        .{ .label = "beta", .index = 1, .icon = null, .ipc_payload = null },
+    };
+    try std.testing.expectEqualStrings("Alpha", pick(&items, "", false).?);
+    try std.testing.expectEqualStrings("beta", pick(&items, "ET", false).?);
+    try std.testing.expectEqualStrings("zzz", pick(&items, "zzz", true).?);
+    try std.testing.expect(pick(&items, "zzz", false) == null);
+    try std.testing.expect(pick(&.{}, "", true) == null);
 }
