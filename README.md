@@ -1,6 +1,6 @@
 # zmenu
 
-zmenu is a fast, native dmenu alternative for macOS: a fuzzy menu in the spirit of dmenu, rofi and choose. Pipe a list into it, pick an item in a popup search window, and the choice comes back on stdout. It is written in Zig against AppKit, starts in tens of milliseconds, and also takes live item updates over a local socket.
+zmenu is a fast, native dmenu alternative for macOS: a fuzzy menu in the spirit of dmenu, rofi and choose. Pipe a list into it, pick an item in a popup search window, and the choice comes back on stdout. It is written in Zig against AppKit, starts in tens of milliseconds, and also takes live item updates over a local socket. The same menu powers [Combo Switcher](https://latentbyte.com/products/combo-switcher?utm_source=zmenu&utm_medium=github&utm_campaign=crosslink), a keyboard-first window switcher and app launcher for macOS.
 
 ![zmenu window with fuzzy-matched rows, icons, subtitles and an action footer](docs/images/zmenu.png)
 
@@ -13,6 +13,8 @@ With Homebrew (builds from source, needs the Xcode Command Line Tools):
 ```bash
 brew install latentbyte/tap/zmenu
 ```
+
+Installed [Combo Switcher](https://latentbyte.com/products/combo-switcher?utm_source=zmenu&utm_medium=github&utm_campaign=crosslink) with Homebrew? Its formula already includes zmenu, so skip this step. Homebrew won't install both, because each one ships a `zmenu` binary.
 
 From a checkout, with [Zig](https://ziglang.org/download/) 0.17 and [just](https://github.com/casey/just):
 
