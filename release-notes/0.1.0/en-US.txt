@@ -1,0 +1,9 @@
+First public release. zmenu is a native menu for macOS: pipe a list in, pick one in a search window, and your choice prints to stdout.
+Fuzzy search ignores case and accents, ranks prefixes and acronyms first (vsc finds Visual Studio Code), and suggests close matches when you make a typo.
+Move with the arrow keys, Tab or Ctrl+N/P, press Enter to accept, or Cmd+1 to Cmd+9 to pick one of the first nine rows.
+Esc clears the search, and a second Esc cancels. Scripts can tell a pick (exit 0) from a cancel (exit 2).
+With a menu id, zmenu remembers your last search and selection for that menu.
+Change the list while the menu is open: zmenuctl sets, appends or prepends items from another script.
+Items sent by a program can have icons, subtitles, quick math, and extra actions under Cmd+K.
+Your GMenu settings carry over: zmenu reads the same GMENU_ variables and config files.
+Install with Homebrew: brew install latentbyte/tap/zmenu
