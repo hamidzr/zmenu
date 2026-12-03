@@ -19,6 +19,9 @@ const stream_close_auto_accept_delay_ms: i64 = 150;
 
 extern "c" fn NSBeep() void;
 
+/// the system alert sound: a key had nothing to act on
+pub const beep = NSBeep;
+
 const Mods = mods_mod.Mods;
 
 pub const AutoAcceptTrigger = enum {
@@ -284,7 +287,8 @@ pub fn acceptWith(app_state: *state.AppState, requested: Mods) void {
         return NSBeep();
     }
     switch (accept.decide(app_state.allocator, model, config.ipc_only, config.accept_custom_selection, currentQuery(app_state), requested)) {
-        .ignore => return,
+        // no rows and no custom selection: say so instead of doing nothing
+        .ignore => return NSBeep(),
         .output => |out| outputAndQuit(app_state, out.label, out.output),
     }
 }
@@ -295,7 +299,7 @@ fn acceptFromPanel(app_state: *state.AppState, panel: *action_panel.Panel, reque
     var chosen = requested;
     var spec: ?confirm.Spec = null;
     if (requested.isEmpty()) {
-        const choice = panel.selectedChoice() orelse return;
+        const choice = panel.selectedChoice() orelse return NSBeep();
         chosen = choice.mods;
         spec = choice.confirm;
     } else {
@@ -307,7 +311,7 @@ fn acceptFromPanel(app_state: *state.AppState, panel: *action_panel.Panel, reque
         if (needsConfirm(app_state, key, chosen, wanted)) return;
     }
     switch (accept.decideHeld(app_state.allocator, panel.held(), app_state.config.ipc_only, panel.saved_query, chosen)) {
-        .ignore => return,
+        .ignore => return NSBeep(),
         .output => |out| outputAndQuit(app_state, out.label, out.output),
     }
 }

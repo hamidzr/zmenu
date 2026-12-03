@@ -679,11 +679,14 @@ fn handleNumericShortcut(app_state: *state.AppState, ch: u8) bool {
     if (ch < '1' or ch > '9') return false;
 
     const index: usize = @intCast(ch - '1');
-    if (index < model.rowCount()) {
-        model.selected = @intCast(index);
-        logic.updateSelection(app_state);
-        logic.acceptSelection(app_state);
+    if (index >= model.rowCount()) {
+        // no row with that number
+        logic.beep();
+        return true;
     }
+    model.selected = @intCast(index);
+    logic.updateSelection(app_state);
+    logic.acceptSelection(app_state);
     return true;
 }
 
