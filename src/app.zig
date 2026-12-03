@@ -99,16 +99,8 @@ pub fn run(cli_config: appconfig.Config) !void {
     };
     defer if (pid_path) |path| pid.remove(path);
 
-    var initial_query: []const u8 = config.initial_query;
-    if (snap == null and initial_query.len == 0 and config.menu_id.len > 0) {
-        if (cache.load(allocator, config.menu_id)) |cached| {
-            if (cached) |cached_state| {
-                if (cached_state.last_query.len > 0) {
-                    initial_query = cached_state.last_query;
-                }
-            }
-        } else |_| {}
-    }
+    const start = cache.startQuery(allocator, config.initial_query, config.menu_id, snap == null and config.restore_query);
+    const initial_query = start.query;
 
     var pool = objc.AutoreleasePool.init();
     defer pool.deinit();
@@ -517,6 +509,7 @@ pub fn run(cli_config: appconfig.Config) !void {
         .loaded = !config.follow_stdin and !config.ipc_only,
         .last_keystroke_ms = 0,
         .pending_stream_close_auto_accept = false,
+        .query_restored = start.restored,
         .had_focus = false,
         .hovered_row = null,
         .list_width = list_width,

@@ -44,6 +44,20 @@ pub fn load(allocator: std.mem.Allocator, menu_id: []const u8) !?State {
     };
 }
 
+pub const StartQuery = struct {
+    query: []const u8,
+    /// came from the cache rather than the user; never auto-accept on it
+    restored: bool,
+};
+
+/// an explicit initial query wins; otherwise, with a menu id and restore on,
+/// the cached last query. A cache that cannot be read starts empty.
+pub fn startQuery(allocator: std.mem.Allocator, initial_query: []const u8, menu_id: []const u8, restore: bool) StartQuery {
+    if (initial_query.len > 0 or menu_id.len == 0 or !restore) return .{ .query = initial_query, .restored = false };
+    const cached = (load(allocator, menu_id) catch null) orelse return .{ .query = "", .restored = false };
+    return .{ .query = cached.last_query, .restored = cached.last_query.len > 0 };
+}
+
 fn fieldValue(line: []const u8, key: []const u8) ?[]const u8 {
     if (!std.mem.startsWith(u8, line, key)) return null;
     return std.mem.trim(u8, line[key.len..], " \t");
@@ -112,4 +126,40 @@ test "save then load round-trips, legacy keys still parse" {
     try std.testing.expectEqualStrings("q", old.last_query);
     try std.testing.expectEqualStrings("", old.last_selection);
     try std.testing.expectEqual(@as(i64, 7), old.last_selection_time);
+}
+
+test "start query: explicit beats cache, restore can be turned off" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const scratch = try test_env.Scratch.init(allocator, "cache-start");
+    defer scratch.deinit();
+    const guard = try test_env.Guard.init(allocator, &.{"XDG_CACHE_HOME"});
+    defer guard.restore();
+    test_env.set("XDG_CACHE_HOME", scratch.root);
+
+    const none = startQuery(allocator, "", "work", true);
+    try std.testing.expectEqualStrings("", none.query);
+    try std.testing.expect(!none.restored);
+
+    try save(allocator, "work", .{ .last_query = "fire", .last_selection = "Firefox", .last_selection_time = 1 });
+    const restored = startQuery(allocator, "", "work", true);
+    try std.testing.expectEqualStrings("fire", restored.query);
+    try std.testing.expect(restored.restored);
+
+    const off = startQuery(allocator, "", "work", false);
+    try std.testing.expectEqualStrings("", off.query);
+    try std.testing.expect(!off.restored);
+
+    const explicit = startQuery(allocator, "term", "work", true);
+    try std.testing.expectEqualStrings("term", explicit.query);
+    try std.testing.expect(!explicit.restored);
+
+    const no_menu = startQuery(allocator, "", "", true);
+    try std.testing.expect(!no_menu.restored);
+
+    try save(allocator, "work", .{ .last_query = "", .last_selection = "Firefox", .last_selection_time = 2 });
+    const empty = startQuery(allocator, "", "work", true);
+    try std.testing.expectEqualStrings("", empty.query);
+    try std.testing.expect(!empty.restored);
 }

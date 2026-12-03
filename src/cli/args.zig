@@ -95,6 +95,18 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             config.search.levenshtein_fallback = false;
             continue;
         }
+        if (std.mem.eql(u8, arg, "--restore-query")) {
+            config.restore_query = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--no-restore-query")) {
+            config.restore_query = false;
+            continue;
+        }
+        if (std.mem.startsWith(u8, arg, "--restore-query=")) {
+            config.restore_query = try parse.parseBool(arg["--restore-query=".len..]);
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--auto-accept")) {
             config.auto_accept = true;
             continue;
@@ -311,4 +323,20 @@ test "unknown flags are collected, not fatal, and do not eat values" {
     try std.testing.expectEqualStrings("-not-a-flag", config.initial_query);
     try std.testing.expect(!config.follow_stdin);
     try std.testing.expectEqualStrings("work", config.menu_id);
+}
+
+test "restore-query flags" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try std.testing.expect(config.restore_query);
+    try applyArgs(arena.allocator(), &.{ "zmenu", "--no-restore-query" }, &config, &diag);
+    try std.testing.expect(!config.restore_query);
+    try applyArgs(arena.allocator(), &.{ "zmenu", "--restore-query" }, &config, &diag);
+    try std.testing.expect(config.restore_query);
+    try applyArgs(arena.allocator(), &.{ "zmenu", "--restore-query=off" }, &config, &diag);
+    try std.testing.expect(!config.restore_query);
+    try std.testing.expectError(error.InvalidBool, applyArgs(arena.allocator(), &.{ "zmenu", "--restore-query=maybe" }, &config, &diag));
+    try std.testing.expectEqual(@as(usize, 0), diag.unknown_flags.items.len);
 }

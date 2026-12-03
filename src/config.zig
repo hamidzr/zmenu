@@ -35,6 +35,8 @@ pub const Config = struct {
     placeholder: [:0]const u8,
     menu_id: [:0]const u8,
     initial_query: [:0]const u8,
+    /// with a menu id and no initial query, start from the cached last query
+    restore_query: bool,
     search: search.Options,
     terminal_mode: bool,
     follow_stdin: bool,
@@ -93,6 +95,7 @@ pub fn defaults() Config {
         .placeholder = "Search",
         .menu_id = "",
         .initial_query = "",
+        .restore_query = true,
         .search = .{
             .method = .fuzzy,
             .preserve_order = false,

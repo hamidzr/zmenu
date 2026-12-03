@@ -18,6 +18,7 @@ const config_key_variants = [_]ConfigKeyVariant{
     .{ .canonical = "preserve_order", .camel = "preserveOrder" },
     .{ .canonical = "levenshtein_fallback", .camel = "levenshteinFallback" },
     .{ .canonical = "initial_query", .camel = "initialQuery" },
+    .{ .canonical = "restore_query", .camel = "restoreQuery" },
     .{ .canonical = "auto_accept", .camel = "autoAccept" },
     .{ .canonical = "terminal_mode", .camel = "terminalMode" },
     .{ .canonical = "follow_stdin", .camel = "followStdin" },
@@ -121,6 +122,7 @@ pub fn writeDefaultConfig(allocator: std.mem.Allocator, menu_id: [:0]const u8, d
         \\preserve_order: false
         \\levenshtein_fallback: true
         \\initial_query: ""
+        \\restore_query: true
         \\terminal_mode: false
         \\follow_stdin: false
         \\ipc_only: false
@@ -194,6 +196,10 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
     }
     if (eqKey(key, "initial_query")) {
         config.initial_query = try allocator.dupeSentinel(u8, value, 0);
+        return;
+    }
+    if (eqKey(key, "restore_query")) {
+        config.restore_query = try parse.parseBool(value);
         return;
     }
     if (eqKey(key, "search_method")) {
@@ -483,4 +489,25 @@ test "config file errors name the file, and --init-config names an existing file
     try std.testing.expectEqualStrings("", diag.source);
     try std.testing.expectEqual(null, diag.value);
     try std.testing.expectEqual(null, diag.file);
+}
+
+test "restore_query config key and env var" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try applyConfigContents(allocator, &config, &diag, "restore_query: false");
+    try std.testing.expect(!config.restore_query);
+    try applyConfigContents(allocator, &config, &diag, "restoreQuery: true");
+    try std.testing.expect(config.restore_query);
+
+    const env = @import("env.zig");
+    const guard = try test_env.Guard.init(allocator, &.{ "GMENU_MENU_ID", "GMENU_TERMINAL_MODE", "GMENU_RESTORE_QUERY" });
+    defer guard.restore();
+    test_env.unset("GMENU_MENU_ID");
+    test_env.unset("GMENU_TERMINAL_MODE");
+    test_env.set("GMENU_RESTORE_QUERY", "no");
+    try env.applyEnv(allocator, &config, &diag);
+    try std.testing.expect(!config.restore_query);
 }

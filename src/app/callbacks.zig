@@ -694,6 +694,7 @@ fn applyUserQuery(app_state: *state.AppState, query: []const u8) void {
     logic.clearConfirm(app_state);
     const first_input = time_compat.recordFirstInput();
     app_state.last_keystroke_ms = time_compat.milliTimestamp();
+    app_state.query_restored = false;
     logic.applyFilter(app_state, query);
     if (first_input) time_compat.startupStage("first_query_applied");
     logic.maybeAutoAccept(app_state, .keystroke);

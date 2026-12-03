@@ -63,6 +63,7 @@ fn printHelp() void {
         \\  -V, --version               Show the version and IPC protocol version
         \\  -m, --menu-id <id>           Menu ID namespace
         \\  -q, --initial-query <text>   Pre-filled search query
+        \\      --no-restore-query       Start empty instead of the last query (with --menu-id)
         \\  -t, --title <text>           Window title
         \\  -p, --prompt <text>          Prompt text
         \\  -s, --search-method <name>   direct|fuzzy|fuzzy1|fuzzy3|default

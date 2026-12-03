@@ -18,6 +18,9 @@ pub fn applyEnv(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *
     if (try envValue(allocator, diag, "GMENU_INITIAL_QUERY")) |value| {
         config.initial_query = value;
     }
+    if (try envValue(allocator, diag, "GMENU_RESTORE_QUERY")) |value| {
+        config.restore_query = try parse.parseBool(value);
+    }
 
     if (try envValue(allocator, diag, "GMENU_TERMINAL_MODE")) |value| {
         config.terminal_mode = try parse.parseBool(value);

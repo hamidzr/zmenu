@@ -51,6 +51,9 @@ pub const AppState = struct {
     display_state: display.State = .list,
     last_keystroke_ms: i64,
     pending_stream_close_auto_accept: bool,
+    /// the query is still the one restored from the cache; auto-accept waits
+    /// until the user edits it
+    query_restored: bool = false,
     had_focus: bool,
     hovered_row: ?usize,
     /// width of the list (and search field background), for the header layout

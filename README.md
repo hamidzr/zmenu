@@ -48,6 +48,7 @@ Exit codes tell a script what happened: 0 when an item was accepted, 2 when the 
 - IPC items can declare `action` (plain Enter label), `actions` (alternates with `mods`, such as Cmd+Enter) and `confirm`. Cmd/Alt/Shift/Ctrl+Enter accepts only when the selected item has an action with exactly those modifiers (otherwise a beep) and the output gains `mods`. A footer bar lists the Enter action, up to two alternates and `Cmd+K Actions`. Cmd+K opens an action panel for the selected item (Enter runs the chosen row, Esc or Cmd+K goes back). `confirm` needs a second Enter within 4 seconds, with the prompt shown in the row.
 - A pid file in the temp dir prevents multiple instances per menu id.
 - When `menu_id` is set, the last query + selection are stored under `~/.cache/gmenu/<menu_id>/cache.yaml`. Cache dir is created 0700 and cache.yaml / pid files 0600.
+- With a `menu_id` and no initial query, the menu opens with the last query already typed. `--no-restore-query` (`restore_query: false`, `GMENU_RESTORE_QUERY=false`) starts empty instead. `--auto-accept` never fires on a restored query; it waits until you edit it.
 
 ## Run from a checkout
 Provide stdin, then launch the app:
@@ -59,7 +60,7 @@ printf "alpha\nbravo\ncharlie\n" | zig build run
 If you run without stdin, zmenu exits with an error.
 
 ### Config + CLI
-Supported flags: `--menu-id/-m`, `--initial-query/-q`, `--search-method/-s`, `--preserve-order/-o`, `--no-levenshtein-fallback`, `--auto-accept`, `--terminal`, `--follow-stdin`, `--ipc-only`, `--numeric-selection-mode`, `--no-numeric-selection`, `--show-icons`, `--title/-t`, `--prompt/-p`, `--min-width`, `--min-height`, `--max-width`, `--max-height`, `--row-height`, `--field-height`, `--padding`, `--numeric-column-width`, `--icon-column-width`, `--alternate-rows`, `--background-color`, `--list-background-color`, `--field-background-color`, `--text-color`, `--secondary-text-color`, `--selection-color`, `--corner-radius`, `--no-vibrancy`, `--vibrancy=`, `--init-config`, `--render-bench`, `--startup-profile`.
+Supported flags: `--menu-id/-m`, `--initial-query/-q`, `--restore-query`, `--no-restore-query`, `--search-method/-s`, `--preserve-order/-o`, `--no-levenshtein-fallback`, `--auto-accept`, `--terminal`, `--follow-stdin`, `--ipc-only`, `--numeric-selection-mode`, `--no-numeric-selection`, `--show-icons`, `--title/-t`, `--prompt/-p`, `--min-width`, `--min-height`, `--max-width`, `--max-height`, `--row-height`, `--field-height`, `--padding`, `--numeric-column-width`, `--icon-column-width`, `--alternate-rows`, `--background-color`, `--list-background-color`, `--field-background-color`, `--text-color`, `--secondary-text-color`, `--selection-color`, `--corner-radius`, `--no-vibrancy`, `--vibrancy=`, `--init-config`, `--render-bench`, `--startup-profile`.
 Environment overrides are listed under [Environment variables](#environment-variables).
 Rounded corners (14pt) and a translucent adaptive (`popover`) vibrancy material are on by default; disable
 with `--no-vibrancy` or set `corner_radius`/`vibrancy` in the config file.
@@ -81,6 +82,7 @@ Sizes are floating-point points.
 | `GMENU_PROMPT` | Search field placeholder (terminal mode prompt) | `Search` |
 | `GMENU_MENU_ID` | Menu ID (letters, digits, `-`, `_`, `.`; max 64; no leading dot) for cache, PID lock, and IPC socket names. Applied after config load, so only `--menu-id` selects the scoped config file | empty |
 | `GMENU_INITIAL_QUERY` | Prefilled query | empty (cached last query when a menu ID is set) |
+| `GMENU_RESTORE_QUERY` | Start from the cached last query when a menu ID is set and no initial query is given; auto-accept never fires on it | `true` |
 | `GMENU_TERMINAL_MODE` | Use terminal mode instead of the GUI | `false` |
 | `GMENU_FOLLOW_STDIN` | Keep reading stdin and stream new items | `false` |
 | `GMENU_IPC_ONLY` | Ignore stdin; take items over IPC and print the JSON item on accept | `false` |
