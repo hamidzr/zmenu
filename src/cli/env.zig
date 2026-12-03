@@ -130,14 +130,17 @@ test "a bad env value names the variable and value" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    const guard = try test_env.Guard.init(allocator, &.{ "GMENU_TITLE", "GMENU_PADDING" });
+    // GMENU_TERMINAL_MODE is the first parsed var after GMENU_MENU_ID, so
+    // other ambient GMENU_* values cannot fail first
+    const guard = try test_env.Guard.init(allocator, &.{ "GMENU_TITLE", "GMENU_MENU_ID", "GMENU_TERMINAL_MODE" });
     defer guard.restore();
     test_env.set("GMENU_TITLE", "Menu");
-    test_env.set("GMENU_PADDING", "wide");
+    test_env.unset("GMENU_MENU_ID");
+    test_env.set("GMENU_TERMINAL_MODE", "maybe");
 
     var config = appconfig.defaults();
     var diag: parse.Diag = .{};
-    try std.testing.expectError(error.InvalidCharacter, applyEnv(allocator, &config, &diag));
-    try std.testing.expectEqualStrings("GMENU_PADDING", diag.source);
-    try std.testing.expectEqualStrings("wide", diag.value.?);
+    try std.testing.expectError(error.InvalidBool, applyEnv(allocator, &config, &diag));
+    try std.testing.expectEqualStrings("GMENU_TERMINAL_MODE", diag.source);
+    try std.testing.expectEqualStrings("maybe", diag.value.?);
 }

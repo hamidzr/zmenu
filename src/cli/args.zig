@@ -219,10 +219,18 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             config.startup_profile = true;
             continue;
         }
-        if (arg.len > 1 and arg[0] == '-') {
+        if (isUnknownFlag(arg)) {
             try diag.unknown_flags.append(allocator, arg);
         }
     }
+}
+
+/// "-", "--" and negative numbers are not flags
+fn isUnknownFlag(arg: []const u8) bool {
+    if (arg.len < 2 or arg[0] != '-') return false;
+    if (std.mem.eql(u8, arg, "--")) return false;
+    _ = std.fmt.parseFloat(f64, arg) catch return true;
+    return false;
 }
 
 fn nextValue(args: []const [:0]const u8, i: *usize, diag: *parse.Diag) ![:0]const u8 {
@@ -296,7 +304,7 @@ test "unknown flags are collected, not fatal, and do not eat values" {
     defer arena.deinit();
     var config = appconfig.defaults();
     var diag: parse.Diag = .{};
-    try applyArgs(arena.allocator(), &.{ "zmenu", "--folow-stdin", "-x", "-q", "-not-a-flag", "-", "plain", "--menu-id=work" }, &config, &diag);
+    try applyArgs(arena.allocator(), &.{ "zmenu", "--folow-stdin", "-x", "-q", "-not-a-flag", "-", "--", "-5", "plain", "--menu-id=work" }, &config, &diag);
     try std.testing.expectEqual(@as(usize, 2), diag.unknown_flags.items.len);
     try std.testing.expectEqualStrings("--folow-stdin", diag.unknown_flags.items[0]);
     try std.testing.expectEqualStrings("-x", diag.unknown_flags.items[1]);

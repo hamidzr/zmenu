@@ -15,7 +15,8 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(1);
     };
     for (diag.unknown_flags.items) |flag| {
-        io_compat.stderrPrint("zmenu: ignoring unknown flag {s}; see zmenu --help\n", .{flag}) catch {};
+        const msg = cli.formatUnknownFlag(allocator, flag) catch continue;
+        io_compat.stderrPrint("zmenu: {s}\n", .{msg}) catch {};
     }
 
     time_compat.enableStartupProfile(config.startup_profile);

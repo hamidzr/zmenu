@@ -9,6 +9,7 @@ const ipc = @import("ipc.zig");
 
 pub const Diag = @import("cli/parse.zig").Diag;
 pub const formatError = @import("cli/parse.zig").formatError;
+pub const formatUnknownFlag = @import("cli/parse.zig").formatUnknownFlag;
 
 /// on error diag says which flag, env var or config key failed; unknown flags
 /// land in diag.unknown_flags without failing
@@ -30,7 +31,7 @@ pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args, diag: *D
     const config_menu_id: [:0]const u8 = cli_menu_id orelse "";
 
     if (args.hasFlag(argv, "--init-config")) {
-        diag.set("--init-config", null);
+        diag.set("", null);
         const path = try config_file.writeDefaultConfig(allocator, config_menu_id, diag);
         io_compat.stdoutPrint("zmenu: wrote config to {s}\n", .{path}) catch {};
         std.process.exit(0);

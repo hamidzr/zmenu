@@ -65,7 +65,9 @@ pub fn loadConfigFile(allocator: std.mem.Allocator, menu_id: [:0]const u8, confi
     // on error diag points into contents, so it must outlive the message
     try applyConfigContents(allocator, config, diag, contents);
     allocator.free(contents);
+    diag.set("", null);
     diag.file = null;
+    diag.line = 0;
 }
 
 /// on error diag names the key, value and line; the caller sets diag.file
@@ -459,7 +461,8 @@ test "config file errors name the file, and --init-config names an existing file
     var diag: parse.Diag = .{};
     const path = try writeDefaultConfig(allocator, "", &diag);
     try std.testing.expectError(error.PathAlreadyExists, writeDefaultConfig(allocator, "", &diag));
-    try std.testing.expectEqualStrings(path, diag.file.?);
+    const exists = try std.fmt.allocPrint(allocator, "{s}: file already exists; edit or remove it first; see zmenu --help", .{path});
+    try std.testing.expectEqualStrings(exists, try parse.formatError(allocator, &diag, error.PathAlreadyExists));
 
     const file = try io_compat.createFileAbsolute(path, .{});
     try io_compat.filePrint(file, "title: Menu\npadding: wide\n", .{});
@@ -470,4 +473,14 @@ test "config file errors name the file, and --init-config names an existing file
     const msg = try parse.formatError(allocator, &diag, error.InvalidCharacter);
     const expected = try std.fmt.allocPrint(allocator, "{s} line 2: padding: expected a number, got \"wide\"; see zmenu --help", .{path});
     try std.testing.expectEqualStrings(expected, msg);
+
+    // after a good load nothing points into the freed file contents
+    const ok = try io_compat.createFileAbsolute(path, .{});
+    try io_compat.filePrint(ok, "padding: 3\n", .{});
+    io_compat.closeFile(ok);
+    diag = .{};
+    try loadConfigFile(allocator, "", &config, &diag);
+    try std.testing.expectEqualStrings("", diag.source);
+    try std.testing.expectEqual(null, diag.value);
+    try std.testing.expectEqual(null, diag.file);
 }
