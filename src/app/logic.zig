@@ -17,10 +17,8 @@ const views = @import("views.zig");
 
 const stream_close_auto_accept_delay_ms: i64 = 150;
 
-extern "c" fn NSBeep() void;
-
 /// the system alert sound: a key had nothing to act on
-pub const beep = NSBeep;
+pub extern "c" fn NSBeep() void;
 
 const Mods = mods_mod.Mods;
 

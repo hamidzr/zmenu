@@ -681,7 +681,7 @@ fn handleNumericShortcut(app_state: *state.AppState, ch: u8) bool {
     const index: usize = @intCast(ch - '1');
     if (index >= model.rowCount()) {
         // no row with that number
-        logic.beep();
+        logic.NSBeep();
         return true;
     }
     model.selected = @intCast(index);
