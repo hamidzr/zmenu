@@ -19,13 +19,13 @@ pub fn main(init: std.process.Init) !void {
         const arg = args[i];
         if (std.mem.eql(u8, arg, "--menu-id") or std.mem.eql(u8, arg, "-m")) {
             i += 1;
-            if (i >= args.len) return usage();
+            if (i >= args.len) usageError("--menu-id needs a value", .{});
             menu_id = args[i];
             continue;
         }
         if (std.mem.eql(u8, arg, "--socket")) {
             i += 1;
-            if (i >= args.len) return usage();
+            if (i >= args.len) usageError("--socket needs a value", .{});
             socket_override = args[i];
             continue;
         }
@@ -52,7 +52,10 @@ pub fn main(init: std.process.Init) !void {
 
     if (raw_json) {
         // the message comes from stdin as is: any protocol version, every item field
-        const raw = try io_compat.readAllFromFd(allocator, std.posix.STDIN_FILENO, ipc_max_payload);
+        const raw = io_compat.readAllFromFd(allocator, std.posix.STDIN_FILENO, ipc_max_payload) catch |err| switch (err) {
+            error.StreamTooLong => fail("stdin is over {d} bytes; zmenu drops larger messages", .{ipc_max_payload}),
+            else => return err,
+        };
         const payload = std.mem.trim(u8, raw, " \t\r\n");
         ipc.validateRaw(allocator, payload) catch |err| {
             io_compat.stderrPrint("zmenuctl: stdin is not a protocol message ({s})\n", .{@errorName(err)}) catch {};
@@ -61,12 +64,8 @@ pub fn main(init: std.process.Init) !void {
         return send(allocator, socket_override, menu_id, payload);
     }
 
-    if (cmd_index == null) {
-        return usage();
-    }
-
-    const cmd = args[cmd_index.?];
-    const command = ipc.parseCommand(cmd) orelse return usage();
+    const cmd = args[cmd_index orelse usageError("missing command", .{})];
+    const command = ipc.parseCommand(cmd) orelse usageError("unknown command '{s}'", .{cmd});
 
     const item_args = args[cmd_index.? + 1 ..];
     for (item_args) |arg| {
@@ -105,18 +104,38 @@ pub fn main(init: std.process.Init) !void {
 const ipc_max_payload: usize = 1024 * 1024;
 
 fn send(allocator: std.mem.Allocator, socket_override: ?[]const u8, menu_id: []const u8, payload: []const u8) !void {
+    if (payload.len > ipc_max_payload) {
+        fail("message is {d} bytes; zmenu drops messages over {d}", .{ payload.len, ipc_max_payload });
+    }
     const socket_path = socket_override orelse try ipc.socketPath(allocator, menu_id);
-    const address = try std.Io.net.UnixAddress.init(socket_path);
-    const stream = try address.connect(io_compat.globalIo());
+    const address = std.Io.net.UnixAddress.init(socket_path) catch |err| {
+        fail("bad socket path {s} ({s})", .{ socket_path, @errorName(err) });
+    };
+    const stream = address.connect(io_compat.globalIo()) catch |err| switch (err) {
+        error.FileNotFound, error.ConnectionRefused => fail("no zmenu is listening on {s}; start one with --ipc-only or --follow-stdin and the same --menu-id", .{socket_path}),
+        else => fail("cannot connect to {s} ({s})", .{ socket_path, @errorName(err) }),
+    };
     defer stream.close(io_compat.globalIo());
 
     var buf: [4096]u8 = undefined;
     var writer = stream.writer(io_compat.globalIo(), &buf);
     const header = try std.fmt.allocPrint(allocator, "{d}\n", .{payload.len});
     defer allocator.free(header);
-    try writer.interface.writeAll(header);
-    try writer.interface.writeAll(payload);
-    try writer.interface.flush();
+    writeFrame(&writer.interface, header, payload) catch |err| {
+        fail("sending to {s} failed ({s})", .{ socket_path, @errorName(err) });
+    };
+}
+
+fn writeFrame(writer: *std.Io.Writer, header: []const u8, payload: []const u8) std.Io.Writer.Error!void {
+    try writer.writeAll(header);
+    try writer.writeAll(payload);
+    try writer.flush();
+}
+
+/// runtime failure: one line on stderr and exit 1, no error trace
+fn fail(comptime fmt: []const u8, args: anytype) noreturn {
+    io_compat.stderrPrint("zmenuctl: " ++ fmt ++ "\n", args) catch {};
+    std.process.exit(1);
 }
 
 fn readItemsFromStdin(allocator: std.mem.Allocator, items: *std.ArrayList(ipc.Item)) !void {
@@ -129,16 +148,25 @@ fn readItemsFromStdin(allocator: std.mem.Allocator, items: *std.ArrayList(ipc.It
     }
 }
 
-fn usage() void {
-    io_compat.stdoutPrint(
-        \\zmenuctl usage:
-        \\  zmenuctl [--menu-id <id>] [--socket <path>] [--stdin] <set|append|prepend> [items...]
-        \\  zmenuctl [--menu-id <id>] [--socket <path>] --json    send one raw protocol message from stdin
-        \\
-        \\Examples:
-        \\  zmenuctl --menu-id demo set --stdin
-        \\  zmenuctl --menu-id demo append "new item"
-        \\  zmenuctl --menu-id demo --json < samples/snapshot_v3_actions.json
-        \\
-    , .{}) catch {};
+/// bad invocation: say what was wrong, show usage on stderr, exit 1 so scripts notice
+fn usageError(comptime fmt: []const u8, args: anytype) noreturn {
+    io_compat.stderrPrint("zmenuctl: " ++ fmt ++ "\n\n", args) catch {};
+    io_compat.stderrPrint("{s}", .{usage_text}) catch {};
+    std.process.exit(1);
 }
+
+fn usage() void {
+    io_compat.stdoutPrint("{s}", .{usage_text}) catch {};
+}
+
+const usage_text =
+    \\zmenuctl usage:
+    \\  zmenuctl [--menu-id <id>] [--socket <path>] [--stdin] <set|append|prepend> [items...]
+    \\  zmenuctl [--menu-id <id>] [--socket <path>] --json    send one raw protocol message from stdin
+    \\
+    \\Examples:
+    \\  zmenuctl --menu-id demo set --stdin
+    \\  zmenuctl --menu-id demo append "new item"
+    \\  zmenuctl --menu-id demo --json < samples/snapshot_v3_actions.json
+    \\
+;
