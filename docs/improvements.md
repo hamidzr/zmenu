@@ -3,6 +3,37 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2026-12-04: install to first use
+
+Focus (operator): install-to-value. Ran on macOS (arm64); headless probes only, no GUI launches.
+Same-day batch work outside this round: help/hint product links (`878a34d`), macOS 13 deployment
+target (`6b787b8`), prebuilt tarballs + no-Zig formula generator (`5cc61d6`).
+
+### Done
+
+1. **Pid-file failures always say "another instance is running"** (reliability, first use). Done in
+   `d9433db`. Evidence: `src/app.zig` and `src/terminal.zig` caught every `pid.create` error with the
+   same line and no next step; a live `$TMPDIR/zmenu.pid` repro printed it with nothing to act on.
+   Now `menu 'x' is already open; pick or Esc it first` (no menu id: also suggests `--menu-id`), and
+   other failures print the real error. Shared helper `pid.createErrorMessage` with a test.
+   Impact medium, effort s.
+2. **`zmenuctl --version` was an unknown command; usage pointed at a repo-only file** (dx, support).
+   Done in `435d22c`. Evidence: `zmenuctl --version` exited 1 with usage; the `--json` example read
+   `samples/snapshot_v3_actions.json`, absent from brew installs. Now prints
+   `zmenuctl <ver>` + `ipc-protocol N`, and the example is an inline message (checked against
+   `validateRaw`) plus a start-the-menu line and protocol link. Impact low-medium, effort s.
+
+### Below the cutline
+
+3. **Second hotkey press while a menu is open fails silently** (ui-ux). From a hotkey daemon stderr is
+   invisible, so the user sees nothing. Recommended: have the second launch focus the existing
+   window over IPC instead of exiting 1. Effort m, needs GUI verification.
+4. **README install line still warns about Xcode tools** (onboarding copy). Correct until the
+   prebuilt formula ships; update with the publish follow-up `wi_xfq6ttsp`.
+5. **Prebuilt binaries are ad-hoc signed** (install trust). Fine for Homebrew (no quarantine), but a
+   direct-download tarball would hit Gatekeeper. Recommended: reuse Combo Switcher's release-cert
+   signing in `scripts/dist.sh` if tarballs are ever linked outside the tap.
+
 ## 2026-12-02: first-run and broken user flows
 
 Focus (operator): what ships product functionality or helps sell: first-run experience, onboarding,
