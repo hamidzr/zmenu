@@ -93,8 +93,9 @@ pub fn run(cli_config: appconfig.Config) !void {
 
     time_compat.startupStage("items_read");
     // a snapshot must not collide with a live instance of the same menu id
-    const pid_path: ?[]const u8 = if (snap != null) null else pid.create(allocator, config.menu_id) catch {
-        io_compat.stderrPrint("zmenu: another instance is running\n", .{}) catch {};
+    const pid_path: ?[]const u8 = if (snap != null) null else pid.create(allocator, config.menu_id) catch |err| {
+        var buf: [256]u8 = undefined;
+        io_compat.stderrPrint("{s}\n", .{pid.createErrorMessage(&buf, err, config.menu_id)}) catch {};
         std.process.exit(exit_codes.unknown_error);
     };
     defer if (pid_path) |path| pid.remove(path);

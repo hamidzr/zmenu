@@ -25,6 +25,15 @@ pub fn create(allocator: std.mem.Allocator, name: []const u8) ![]const u8 {
     return pid_path;
 }
 
+/// stderr line for a failed create; a running instance gets a next step, anything else the real error
+pub fn createErrorMessage(buf: []u8, err: anyerror, name: []const u8) []const u8 {
+    if (err == error.AlreadyRunning) {
+        if (name.len == 0) return "zmenu: another zmenu is already open; pick or Esc it first, or give each menu its own --menu-id";
+        return std.fmt.bufPrint(buf, "zmenu: menu '{s}' is already open; pick or Esc it first", .{name}) catch "zmenu: another instance is running";
+    }
+    return std.fmt.bufPrint(buf, "zmenu: cannot create the pid file: {t}", .{err}) catch "zmenu: cannot create the pid file";
+}
+
 pub fn remove(path: []const u8) void {
     io_compat.deleteFileAbsolute(path) catch {};
 }
@@ -85,4 +94,11 @@ test "pid file blocks a second instance and stale files are replaced" {
         _ = try create(allocator, "work");
         remove(path);
     }
+}
+
+test "create error names the menu or the real failure" {
+    var buf: [256]u8 = undefined;
+    try std.testing.expect(std.mem.indexOf(u8, createErrorMessage(&buf, error.AlreadyRunning, ""), "--menu-id") != null);
+    try std.testing.expectEqualStrings("zmenu: menu 'work' is already open; pick or Esc it first", createErrorMessage(&buf, error.AlreadyRunning, "work"));
+    try std.testing.expectEqualStrings("zmenu: cannot create the pid file: AccessDenied", createErrorMessage(&buf, error.AccessDenied, "work"));
 }
