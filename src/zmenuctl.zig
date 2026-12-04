@@ -1,4 +1,5 @@
 const std = @import("std");
+const build_options = @import("build_options");
 const io_compat = @import("io_compat.zig");
 const ipc = @import("ipc.zig");
 const menu = @import("menu.zig");
@@ -39,6 +40,10 @@ pub fn main(init: std.process.Init) !void {
         }
         if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
             return usage();
+        }
+        if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-V")) {
+            io_compat.stdoutPrint("zmenuctl {s}\nipc-protocol {d}\n", .{ build_options.version, ipc.protocol_version }) catch {};
+            return;
         }
 
         cmd_index = i;
@@ -163,10 +168,14 @@ const usage_text =
     \\zmenuctl usage:
     \\  zmenuctl [--menu-id <id>] [--socket <path>] [--stdin] <set|append|prepend> [items...]
     \\  zmenuctl [--menu-id <id>] [--socket <path>] --json    send one raw protocol message from stdin
+    \\  zmenuctl --version
     \\
     \\Examples:
     \\  zmenuctl --menu-id demo set --stdin
     \\  zmenuctl --menu-id demo append "new item"
-    \\  zmenuctl --menu-id demo --json < samples/snapshot_v3_actions.json
+    \\  echo '{"v":3,"cmd":"set","items":[{"id":"mail","label":"Inbox","subtitle":"mail.google.com"}]}' | zmenuctl --menu-id demo --json
+    \\
+    \\Start the menu first: zmenu --menu-id demo --ipc-only
+    \\Protocol: https://github.com/hamidzr/zmenu/blob/main/IPC_PROTOCOL.md
     \\
 ;

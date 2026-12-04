@@ -46,6 +46,9 @@ pub fn build(b: *std.Build) void {
             .target = target,
             .optimize = optimize,
             .link_libc = true,
+            .imports = &.{
+                .{ .name = "build_options", .module = build_options.createModule() },
+            },
         }),
     });
     b.installArtifact(ctl);
