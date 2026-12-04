@@ -40,6 +40,7 @@
 - `just visual`: capture/compare a UI snapshot; `UPDATE_SNAPSHOT=1` refreshes the baseline.
 - `just bench`, `just render-bench`, and `just startup-bench`: process, rendering, and external-launch keyboard benchmarks respectively.
 - `just clean`: remove `zig-out/`, `.zig-cache/`, and `bin/`.
+- `just dist`: ReleaseSafe arm64 + x86_64 tarballs (`zmenu-<ver>-darwin-{arm64,amd64}.tar.gz`) and `SHA256SUMS` in `zig-out/dist/`; local only. `just release [--source] [--dry-run]` tags, builds them and writes the tap formula (prebuilt by default, `--source` for the zig-build formula); it prints the upload command and never uploads. `build.zig` pins `macos_min` (13.0); the formula's `depends_on macos:` follows it.
 
 ## Coding Style & Naming Conventions
 

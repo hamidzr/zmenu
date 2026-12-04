@@ -70,7 +70,10 @@ install:
 	rm -f ~/.local/bin/zmenu ~/.local/bin/zmenuctl
 	zig build -Doptimize=ReleaseFast --prefix ~/.local
 
+# prebuilt arm64 + x86_64 tarballs with SHA256SUMS in zig-out/dist (local only, no upload)
+dist:
+	scripts/dist.sh
 
-# tag the build.zig.zon version, push the tag, and write the Homebrew formula into ../homebrew-tap
-release:
-	scripts/release.sh
+# tag + push v<ver>, build tarballs and write the prebuilt formula into ../homebrew-tap (--source: source-build formula, --dry-run: no tag/push/download)
+release *args:
+	scripts/release.sh {{args}}
