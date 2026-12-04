@@ -1,8 +1,15 @@
 const std = @import("std");
 const build_version = @import("src/build_version.zig");
 
+/// Oldest macOS the binaries run on. Without it Zig stamps the build host's version, so a
+/// tarball built on a new Mac refuses to start on older ones. Keep the formula's
+/// `depends_on macos:` (scripts/release.sh) in step.
+pub const macos_min: std.SemanticVersion = .{ .major = 13, .minor = 0, .patch = 0 };
+
 pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
+    var query = b.standardTargetOptionsQueryOnly(.{});
+    if (query.os_version_min == null) query.os_version_min = .{ .semver = macos_min };
+    const target = b.resolveTargetQuery(query);
     const optimize = b.standardOptimizeOption(.{});
 
     const objc_dep = b.dependency("zig_objc", .{
