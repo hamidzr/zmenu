@@ -13,6 +13,7 @@ test {
     _ = @import("pid.zig");
     _ = @import("cli/parse.zig");
     _ = @import("cli/env.zig");
+    _ = @import("cli/help.zig");
     _ = @import("terminal.zig");
     _ = @import("layout.zig");
     _ = @import("display.zig");

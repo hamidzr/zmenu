@@ -5,6 +5,7 @@ const ipc = @import("ipc.zig");
 const scope = @import("scope.zig");
 const search = @import("search.zig");
 const template = @import("template.zig");
+const help = @import("cli/help.zig");
 
 /// Template items are not matched against the query: they appear on a
 /// condition (see `rows`). Regular items have `.none`.
@@ -139,7 +140,8 @@ pub fn readItems(allocator: std.mem.Allocator, unique: bool) ![]MenuItem {
 /// stderr line for a failed readItems, worded for someone who just typed `zmenu`
 pub fn readItemsErrorMessage(err: anyerror) []const u8 {
     return switch (err) {
-        error.StdinIsTerminal => "zmenu: nothing piped in; try: printf 'a\\nb\\n' | zmenu  (zmenu --help for more)",
+        error.StdinIsTerminal => "zmenu: nothing piped in; try: printf 'a\\nb\\n' | zmenu  (zmenu --help for more)\n" ++
+            "zmenu: docs and tips: " ++ help.product_url,
         error.NoInput => "zmenu: stdin is empty",
         error.StreamTooLong => std.fmt.comptimePrint("zmenu: stdin is larger than {d} MiB", .{stdin_max_bytes / (1024 * 1024)}),
         error.OutOfMemory => "zmenu: out of memory reading stdin",
@@ -675,6 +677,7 @@ fn testItems(allocator: std.mem.Allocator, labels: []const [:0]const u8) ![]Menu
 
 test "readItems errors explain what to do" {
     try std.testing.expect(std.mem.indexOf(u8, readItemsErrorMessage(error.StdinIsTerminal), "| zmenu") != null);
+    try std.testing.expect(std.mem.indexOf(u8, readItemsErrorMessage(error.StdinIsTerminal), "latentbyte.com/products/zmenu") != null);
     try std.testing.expectEqualStrings("zmenu: stdin is empty", readItemsErrorMessage(error.NoInput));
     try std.testing.expectEqualStrings("zmenu: stdin is larger than 16 MiB", readItemsErrorMessage(error.StreamTooLong));
     try std.testing.expectEqualStrings("zmenu: unable to read stdin", readItemsErrorMessage(error.BrokenPipe));

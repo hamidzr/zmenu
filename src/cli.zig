@@ -4,6 +4,7 @@ const build_options = @import("build_options");
 const args = @import("cli/args.zig");
 const config_file = @import("cli/config_file.zig");
 const env = @import("cli/env.zig");
+const help = @import("cli/help.zig");
 const io_compat = @import("io_compat.zig");
 const ipc = @import("ipc.zig");
 
@@ -45,63 +46,5 @@ pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args, diag: *D
 }
 
 fn printHelp() void {
-    io_compat.stdoutPrint(
-        \\zmenu: a fast native fuzzy menu for macOS. Pipe lines in, pick one in a
-        \\search window, and the choice is printed to stdout.
-        \\
-        \\Usage:
-        \\  printf 'alpha\nbravo\n' | zmenu [flags]
-        \\  git branch --format='%(refname:short)' | zmenu | xargs git switch
-        \\  zmenu --menu-id demo --ipc-only     items arrive over IPC; prints the JSON item
-        \\  zmenuctl --menu-id demo append alpha bravo   (from another shell)
-        \\
-        \\Exit codes: 0 accepted, 1 error (such as empty stdin), 2 cancelled (Esc, click away)
-        \\Settings also come from GMENU_* env vars and config.yaml; see --init-config.
-        \\
-        \\Flags:
-        \\  -h, --help                  Show this help text
-        \\  -V, --version               Show the version and IPC protocol version
-        \\  -m, --menu-id <id>           Menu ID namespace
-        \\  -q, --initial-query <text>   Pre-filled search query
-        \\      --no-restore-query       Start empty instead of the last query (with --menu-id)
-        \\  -t, --title <text>           Window title
-        \\  -p, --prompt <text>          Prompt text
-        \\  -s, --search-method <name>   direct|fuzzy|fuzzy1|fuzzy3|default
-        \\  -o, --preserve-order         Preserve match order
-        \\      --limit <n>              Max matching rows (default 0, no limit)
-        \\      --no-levenshtein-fallback Disable Levenshtein fallback
-        \\      --auto-accept            Auto accept when final single match
-        \\      --no-custom-selection    Enter with no match accepts nothing (default prints the typed query)
-        \\      --terminal               Terminal mode
-        \\      --follow-stdin           Keep running and append stdin
-        \\      --ipc-only               Ignore stdin and wait for IPC updates
-        \\  -u, --unique                 Drop duplicate rows by label
-        \\      --no-unique              Allow duplicates (default)
-        \\      --numeric-selection-mode <mode> off|on|auto
-        \\      --no-numeric-selection   Disable numeric shortcuts
-        \\      --show-icons             Show icon hint column
-        \\      --min-width <px>         Minimum window width
-        \\      --min-height <px>        Minimum window height
-        \\      --max-width <px>         Maximum window width
-        \\      --max-height <px>        Maximum window height
-        \\      --row-height <px>        Table row height
-        \\      --field-height <px>      Search field height
-        \\      --padding <px>           Window padding
-        \\      --numeric-column-width <px> Numeric column width
-        \\      --icon-column-width <px> Icon column width
-        \\      --alternate-rows         Zebra striping
-        \\      --corner-radius <px>     Window corner radius
-        \\      --no-vibrancy            Solid background instead of translucent
-        \\      --background-color <hex> Window background (#RRGGBB or #RRGGBBAA)
-        \\      --list-background-color <hex> List background
-        \\      --field-background-color <hex> Input background
-        \\      --text-color <hex>        Primary text color
-        \\      --secondary-text-color <hex> Secondary text color
-        \\      --selection-color <hex>   Selected row highlight
-        \\      --init-config            Write default config and exit
-        \\      --startup-profile        Log startup stages to stderr
-        \\
-        \\Support us: https://latentbyte.com/support-us?app=zmenu&utm_source=zmenu&utm_medium=cli&utm_campaign=support
-        \\
-    , .{}) catch {};
+    io_compat.stdoutPrint("{s}", .{help.text}) catch {};
 }
