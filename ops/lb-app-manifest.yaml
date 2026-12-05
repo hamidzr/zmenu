@@ -11,6 +11,8 @@ spec:
     coolName: zmenu
     status: public
     gitRepoUrl: https://github.com/hamidzr/zmenu
+    # pinned to the commit that added the png; apply re-imports only when this url changes
+    iconUrl: https://raw.githubusercontent.com/hamidzr/zmenu/f31b5ad6036c09a46fc3ac68585ec505c5233f4e/assets/icon.png
     audiences:
       - developers
       - macos-users
