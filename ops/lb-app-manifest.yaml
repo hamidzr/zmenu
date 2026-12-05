@@ -18,6 +18,23 @@ spec:
     description: |-
       zmenu is a native dmenu alternative for macOS, written in Zig. Pipe in a list, search it in a popup over any app, and get the pick back on stdout.
 
+      ## Install
+
+      Install with [Homebrew](https://brew.sh), then try it:
+
+      ```sh
+      brew install latentbyte/tap/zmenu
+      printf "alpha\nbravo\n" | zmenu
+      ```
+
+      Pick a line and press Enter, and zmenu prints it in the terminal. Homebrew builds zmenu from source, so you need the Xcode Command Line Tools (`xcode-select --install`).
+
+      Installed Combo Switcher with Homebrew? You already have zmenu: its formula includes it, and Homebrew won't install both because each one ships a `zmenu` binary.
+
+      To build from a checkout instead, install Zig 0.17 and just, clone the repository and run `just install`, which puts `zmenu` and `zmenuctl` in `~/.local/bin`.
+
+      [Source code on GitHub](https://github.com/hamidzr/zmenu)
+
       ## Features
 
       - Reads items from stdin or streams them from a running process over a local socket
@@ -35,12 +52,6 @@ spec:
       ## From GMenu to zmenu
 
       zmenu started in 2023 as GMenu, a menu written in Go, and was rewritten in Zig as a native AppKit app. GMenu and zmenu are one product: zmenu still reads `GMENU_*` environment variables and the GMenu config locations, so existing setups keep working.
-
-      ## Install
-
-      Install with Homebrew: `brew install latentbyte/tap/zmenu`. It builds from source, so it needs the Xcode Command Line Tools. Then try `printf "alpha\nbravo\n" | zmenu`. If you installed Combo Switcher with Homebrew, you already have zmenu: its formula includes it, and Homebrew won't install both because each one ships a `zmenu` binary. To build from a checkout instead, install Zig 0.17 and just, clone the repository and run `just install`, which puts `zmenu` and `zmenuctl` in `~/.local/bin`.
-
-      [Source code on GitHub](https://github.com/hamidzr/zmenu)
 
       ## FAQ
 
