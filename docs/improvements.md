@@ -99,8 +99,15 @@ Umbrella Mao task: `wi_rdner7kn`.
    `zig build`, which fetches the zig-objc git dependency during the build. Recommended: on a clean
    Mac, `brew install latentbyte/tap/zmenu && brew test zmenu`; then cut 0.1.1 so brew users get
    this round's fixes (release is an operator call). Mao: `wi_4fztmzna`.
+   Verified 2026-12-05 on a Mac with no tap or formula installed: `brew install
+   latentbyte/tap/zmenu` built 0.1.0 from source (zig-objc fetched during `zig build`) and
+   `brew test zmenu` passed. That 0.1.0 build predates this round, so its `--version` prints a bare
+   `zmenu` and bare `zmenu` says `stdin is empty`; brew users get the fixes with the next release.
 11. **Mac verification of this round**: run `just check`, `just build`, and `just snapshot` on macOS
    for the five commits above; none could run on the Linux host. Mao: `wi_4fztmzna`.
+   Verified 2026-12-05 at `921ba36`: `just check`, `just build` and `just snapshot` pass, snapshots
+   render, `zmenu --version` prints `zmenu 0.1.0+34.g921ba36`, and bare `zmenu` in a terminal
+   prints the pipe hint.
 12. **`--version` on a build from `main` after a release still shows the tagged version.**
    Recommended: bump `.version` right after each release, or append the git short sha at build
    time. Mao: `wi_5ds2qdyq`.
