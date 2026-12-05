@@ -20,6 +20,8 @@ spec:
     description: |-
       zmenu is a native dmenu alternative for macOS, written in Zig. Pipe in a list, search it in a popup over any app, and get the pick back on stdout.
 
+      ![zmenu window with fuzzy-matched rows, icons, subtitles and an action footer](https://raw.githubusercontent.com/hamidzr/zmenu/245148acf445ee7906a57c39d28f25f13ee41842/docs/images/zmenu.png)
+
       ## Install
 
       Install with [Homebrew](https://brew.sh), then try it:
