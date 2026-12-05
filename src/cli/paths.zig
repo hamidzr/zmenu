@@ -60,11 +60,11 @@ pub fn makePathAbsolute(path: []const u8) !void {
 }
 
 fn homeDir(allocator: std.mem.Allocator) !?[]const u8 {
-    return io_compat.getEnvVarOwnedOptional(allocator, "HOME");
+    return io_compat.getEnvAbsolutePathOwned(allocator, "HOME");
 }
 
 fn userConfigDir(allocator: std.mem.Allocator, home: ?[]const u8) !?[]const u8 {
-    if (try io_compat.getEnvVarOwnedOptional(allocator, "XDG_CONFIG_HOME")) |dir| return dir;
+    if (try io_compat.getEnvAbsolutePathOwned(allocator, "XDG_CONFIG_HOME")) |dir| return dir;
     if (home == null) return null;
     if (builtin.os.tag == .macos) {
         const path = try std.fs.path.join(allocator, &.{ home.?, "Library", "Application Support" });
@@ -127,5 +127,25 @@ test "config lookup prefers scoped, then home before xdg" {
     test_env.unset("HOME");
     try std.testing.expectEqualStrings(try scratch.path("/xdg/gmenu/config.yaml"), try defaultConfigPath(allocator, ""));
     test_env.unset("XDG_CONFIG_HOME");
+    try std.testing.expectError(error.MissingHome, defaultConfigPath(allocator, ""));
+}
+
+test "empty or relative HOME and XDG_CONFIG_HOME are ignored" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const scratch = try test_env.Scratch.init(allocator, "paths-rel");
+    defer scratch.deinit();
+
+    const guard = try test_env.Guard.init(allocator, &.{ "HOME", "XDG_CONFIG_HOME" });
+    defer guard.restore();
+    test_env.set("HOME", try scratch.path("/home"));
+    for ([_][:0]const u8{ "", "relative/xdg" }) |value| {
+        test_env.set("XDG_CONFIG_HOME", value);
+        try std.testing.expect(try findConfigPath(allocator, "work") == null);
+        try std.testing.expectEqualStrings(try scratch.path("/home/.config/gmenu/config.yaml"), try defaultConfigPath(allocator, ""));
+    }
+    test_env.set("HOME", "");
+    try std.testing.expect(try findConfigPath(allocator, "") == null);
     try std.testing.expectError(error.MissingHome, defaultConfigPath(allocator, ""));
 }

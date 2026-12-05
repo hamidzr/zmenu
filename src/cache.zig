@@ -91,9 +91,9 @@ fn cacheDir(allocator: std.mem.Allocator, menu_id: []const u8) ![]const u8 {
 }
 
 fn cacheRoot(allocator: std.mem.Allocator) ![]const u8 {
-    if (try io_compat.getEnvVarOwnedOptional(allocator, "XDG_CACHE_HOME")) |dir| return dir;
+    if (try io_compat.getEnvAbsolutePathOwned(allocator, "XDG_CACHE_HOME")) |dir| return dir;
 
-    const home = try io_compat.getEnvVarOwned(allocator, "HOME");
+    const home = try io_compat.getEnvAbsolutePathOwned(allocator, "HOME") orelse return error.EnvironmentVariableNotFound;
     if (builtin.os.tag == .macos) {
         return std.fs.path.join(allocator, &.{ home, "Library", "Caches" });
     }
@@ -162,4 +162,20 @@ test "start query: explicit beats cache, restore can be turned off" {
     const empty = startQuery(allocator, "", "work", true);
     try std.testing.expectEqualStrings("", empty.query);
     try std.testing.expect(!empty.restored);
+}
+
+test "empty or relative XDG_CACHE_HOME falls back to HOME" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const guard = try test_env.Guard.init(allocator, &.{ "XDG_CACHE_HOME", "HOME" });
+    defer guard.restore();
+    test_env.set("HOME", "/h");
+    const expected = if (builtin.os.tag == .macos) "/h/Library/Caches" else "/h/.cache";
+    for ([_][:0]const u8{ "", "relative/cache" }) |value| {
+        test_env.set("XDG_CACHE_HOME", value);
+        try std.testing.expectEqualStrings(expected, try cacheRoot(allocator));
+    }
+    test_env.set("HOME", "relative");
+    try std.testing.expectError(error.EnvironmentVariableNotFound, cacheRoot(allocator));
 }

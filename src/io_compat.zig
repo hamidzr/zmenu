@@ -88,6 +88,15 @@ pub fn getEnvVarOwned(allocator: std.mem.Allocator, name: []const u8) EnvError![
     return allocator.dupe(u8, std.mem.sliceTo(value_ptr, 0));
 }
 
+/// null when the variable is unset, empty or relative. XDG base dirs must be absolute and
+/// relative ones ignored; a relative value would also resolve against the cwd and trip the
+/// *Absolute file calls
+pub fn getEnvAbsolutePathOwned(allocator: std.mem.Allocator, name: []const u8) std.mem.Allocator.Error!?[]const u8 {
+    const value = try getEnvVarOwnedOptional(allocator, name) orelse return null;
+    if (!std.fs.path.isAbsolute(value)) return null;
+    return value;
+}
+
 /// null when the variable is unset
 pub fn getEnvVarOwnedOptional(allocator: std.mem.Allocator, name: []const u8) std.mem.Allocator.Error!?[]const u8 {
     return getEnvVarOwned(allocator, name) catch |err| switch (err) {
