@@ -3,6 +3,33 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2026-12-05: first run and install, env edge cases
+
+Focus (operator batch): first-run and install path. Ran on macOS (arm64): headless CLI probes with
+a scratch `HOME`, `just snapshot`, and a clean-tap `brew install` (see 2026-12-02 items 10-11).
+
+### Done
+
+1. **Empty or relative `XDG_CONFIG_HOME` crashed every launch** (reliability, first run). Done in
+   `426c1d1`. Evidence: `XDG_CONFIG_HOME= zmenu` panicked in debug builds (`accessAbsolute` assert
+   via `src/cli/paths.zig` `findConfigPath`, exit 134), and the release build read
+   `./gmenu/config.yaml` from the cwd instead (a cwd file with a bad key made it exit
+   `InvalidConfigKey`). The same applied to `XDG_CACHE_HOME` and `HOME` for the cache and config
+   dirs. Now `io_compat.getEnvAbsolutePathOwned` treats empty or relative values as unset, as the
+   XDG spec says; tests in `paths.zig` and `cache.zig`. Impact medium, effort s.
+
+### Below the cutline
+
+2. **Unknown flags only warn, then the menu opens** (`zmenu --bogus` prints
+   `ignoring unknown flag` and runs). A typo such as `--ipc-onyl` silently changes behavior.
+   Recommended: keep the warning for gmenu-era flags but exit 1 for flags no version ever had;
+   needs a product call on gmenu compatibility.
+3. **Relative `TMPDIR` reaches the pid and socket code unchecked** (`src/ipc.zig` `tempDir`).
+   Left as is because Combo Switcher's `pkg/usertmp` must compute the same path; fix both together
+   if it ever shows up in practice.
+4. **Homebrew 0.1.0 still predates the 12-02 and 12-04 fixes** (bare `--version`, `stdin is empty`
+   with no pipe hint). Covered by the release task `wi_6t4c9z50`.
+
 ## 2026-12-04: install to first use
 
 Focus (operator): install-to-value. Ran on macOS (arm64); headless probes only, no GUI launches.
