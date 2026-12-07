@@ -9,6 +9,7 @@ const std = @import("std");
 const fold = @import("fold.zig");
 const rank = @import("rank.zig");
 const types = @import("types.zig");
+const util = @import("util.zig");
 
 /// byte range `start..end` of the original label
 pub const Range = struct {
@@ -50,7 +51,9 @@ pub fn matchRanges(label: []const u8, query: []const u8, method: types.SearchMet
         },
         // these match the whole query as one substring
         .direct, .fuzzy3, .fuzzy1 => {
-            const at = std.ascii.findIgnoreCase(folded, folded_query) orelse return none;
+            // smart case like the matcher: an uppercase query matched case-sensitively
+            const exact = if (util.hasUpperAscii(folded_query)) std.mem.indexOf(u8, folded, folded_query) else null;
+            const at = exact orelse std.ascii.findIgnoreCase(folded, folded_query) orelse return none;
             @memset(mask[at .. at + folded_query.len], true);
         },
     }
@@ -189,6 +192,16 @@ test "direct method highlights the whole query as one substring" {
     try std.testing.expectEqual(@as(usize, 1), got.len);
     try std.testing.expectEqual(@as(usize, 3), got[0].start);
     try std.testing.expectEqual(@as(usize, 8), got[0].end);
+}
+
+test "direct method highlights the occurrence a smart-case query matched" {
+    var out: [4]Range = undefined;
+    // an uppercase query matches case-sensitively, so the second word is the hit
+    const got = matchRanges("alpha Alpha", "Alpha", .direct, &out);
+    try std.testing.expectEqual(@as(usize, 1), got.len);
+    try std.testing.expectEqual(Range{ .start = 6, .end = 11 }, got[0]);
+    // lowercase stays case-insensitive: the first occurrence
+    try std.testing.expectEqual(Range{ .start = 0, .end = 5 }, matchRanges("Alpha alpha", "alpha", .direct, &out)[0]);
 }
 
 test "too many ranges are dropped, oversize labels get none" {
