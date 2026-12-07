@@ -11,7 +11,7 @@
 
 - `src/main.zig` parses configuration and dispatches to GUI or terminal mode; `src/zmenuctl.zig` is the IPC client entry point.
 - `src/app.zig` orchestrates AppKit setup. `src/app/` separates state, Objective-C classes/callbacks, views, filtering/selection logic, helpers, and streamed updates.
-- `src/terminal.zig` provides interactive terminal mode: `decodeKey` turns tty bytes into keys (escape sequences, bare Esc after a 100 ms wait) and `Session` drives a `menu.Model` with the configured search options, so ranking, selection and accept match the GUI.
+- `src/terminal.zig` provides interactive terminal mode: `decodeKey` turns tty bytes into keys (escape sequences, bare Esc after a 100 ms wait, UTF-8 sequences as one code point; backspace removes a whole code point) and `Session` drives a `menu.Model` with the configured search options, so ranking, selection and accept match the GUI.
 - `src/cli.zig` and `src/cli/` handle arguments, environment variables, config files, and path resolution; `src/config.zig` defines settings and defaults.
 - `src/accept.zig` decides what accepting prints (selection, first match, custom query, IPC payload) as plain testable Zig.
 - `src/menu.zig` owns menu items and the model; `src/search.zig` and `src/search/` implement matching and scoring.

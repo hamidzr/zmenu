@@ -70,7 +70,8 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
 }
 
 pub const Key = union(enum) {
-    char: u8,
+    /// one typed code point
+    char: u21,
     up,
     down,
     enter,
@@ -88,6 +89,7 @@ const csi_max_len: usize = 16;
 /// Reads one key from `source`, which has `byte() !u8` and `byteWithin(ms) !?u8`
 /// (null when nothing arrived in time). Arrows, Tab, Shift-Tab and Ctrl-N/P
 /// move; a bare Esc (nothing following within the timeout) or Ctrl-C cancels.
+/// UTF-8 sequences arrive as one `.char`; invalid or truncated ones are `.none`.
 pub fn decodeKey(source: anytype) !Key {
     const ch = try source.byte();
     return switch (ch) {
@@ -98,8 +100,21 @@ pub fn decodeKey(source: anytype) !Key {
         16 => .up,
         0x1b => decodeEscape(source),
         32...126 => .{ .char = ch },
+        0xc2...0xf4 => decodeUtf8(source, ch),
         else => .none,
     };
+}
+
+/// the rest of a multi-byte sequence arrives with its lead byte, so a gap ends it
+fn decodeUtf8(source: anytype, lead: u8) !Key {
+    var buf: [4]u8 = undefined;
+    buf[0] = lead;
+    const len = std.unicode.utf8ByteSequenceLength(lead) catch return .none;
+    for (buf[1..len]) |*slot| {
+        slot.* = try source.byteWithin(escape_timeout_ms) orelse return .none;
+    }
+    const cp = std.unicode.utf8Decode(buf[0..len]) catch return .none;
+    return .{ .char = cp };
 }
 
 fn decodeEscape(source: anytype) !Key {
@@ -203,19 +218,21 @@ pub const Session = struct {
             },
             .backspace => {
                 if (self.query.items.len == 0) return .idle;
-                self.query.items.len -= 1;
+                self.query.items.len = lastCodePointStart(self.query.items);
                 self.refilter();
                 return .redraw;
             },
             .char => |ch| {
                 if (ch >= '1' and ch <= '9' and self.numericEnabled()) {
-                    const n: usize = ch - '0';
+                    const n: usize = @intCast(ch - '0');
                     if (n <= @min(self.model.rowCount(), appconfig.numeric_shortcut_max)) {
                         self.model.selected = @intCast(n - 1);
                         return .accept;
                     }
                 }
-                try self.query.append(allocator, ch);
+                var buf: [4]u8 = undefined;
+                const len = std.unicode.utf8Encode(ch, &buf) catch return .idle;
+                try self.query.appendSlice(allocator, buf[0..len]);
                 self.refilter();
                 return .redraw;
             },
@@ -231,6 +248,14 @@ pub const Session = struct {
         };
     }
 };
+
+/// where the last code point of non-empty `text` starts; a stray continuation byte counts as one
+fn lastCodePointStart(text: []const u8) usize {
+    var start = text.len - 1;
+    while (start > 0 and text.len - start < 4 and text[start] & 0xc0 == 0x80) start -= 1;
+    const len = std.unicode.utf8ByteSequenceLength(text[start]) catch return text.len - 1;
+    return if (start + len == text.len) start else text.len - 1;
+}
 
 fn enableRawMode(fd: std.posix.fd_t) !std.posix.termios {
     const term = try std.posix.tcgetattr(fd);
@@ -498,4 +523,55 @@ test "Session numeric mode on caps digit picks at nine rows" {
     try std.testing.expect(ui.numericEnabled());
     try std.testing.expectEqual(Session.Step.accept, try ui.handle(allocator, .{ .char = '9' }));
     try std.testing.expectEqualStrings("r9", ui.pick(allocator).?);
+}
+
+test "decodeKey assembles UTF-8 into code points" {
+    try expectKeys("caf\xc3\xa9", &.{ .{ .char = 'c' }, .{ .char = 'a' }, .{ .char = 'f' }, .{ .char = 0xe9 } });
+    try expectKeys("\xe6\x9d\xb1\xf0\x9f\x98\x80", &.{ .{ .char = 0x6771 }, .{ .char = 0x1f600 } });
+    // stray continuation, invalid leads, overlong and surrogate forms are dropped
+    try expectKeys("\x80\xc0\xf5a", &.{ .none, .none, .none, .{ .char = 'a' } });
+    try expectKeys("\xe0\x80\x80\xed\xa0\x80", &.{ .none, .none });
+    // a lead byte cut off by a gap is dropped; what follows is read normally
+    try expectKeys("\xc3\xffb", &.{ .none, .{ .char = 'b' } });
+}
+
+fn typeBytes(ui: *Session, allocator: std.mem.Allocator, bytes: []const u8) !void {
+    var source = FakeSource{ .bytes = bytes };
+    while (source.pos < bytes.len) _ = try ui.handle(allocator, try decodeKey(&source));
+}
+
+test "Session types non-ASCII queries" {
+    const allocator = std.testing.allocator;
+    var ui = try testSession(allocator, &.{ "caf\xc3\xa9", "na\xc3\xafve", "\xe6\x9d\xb1\xe4\xba\xac" }, appconfig.defaults());
+    defer ui.deinit(allocator);
+
+    try typeBytes(&ui, allocator, "\xe6\x9d\xb1");
+    try std.testing.expectEqualStrings("\xe6\x9d\xb1", ui.query.items);
+    try std.testing.expectEqual(@as(usize, 1), ui.model.rowCount());
+    try std.testing.expectEqualStrings("\xe6\x9d\xb1\xe4\xba\xac", ui.pick(allocator).?);
+
+    _ = try ui.handle(allocator, .backspace);
+    try typeBytes(&ui, allocator, "\xc3\xa9");
+    try std.testing.expectEqualStrings("caf\xc3\xa9", ui.pick(allocator).?);
+}
+
+test "Session backspace removes a whole code point" {
+    const allocator = std.testing.allocator;
+    var config = appconfig.defaults();
+    config.initial_query = "na\xc3\xaf";
+    var ui = try testSession(allocator, &.{"na\xc3\xafve"}, config);
+    defer ui.deinit(allocator);
+
+    _ = try ui.handle(allocator, .backspace);
+    try std.testing.expectEqualStrings("na", ui.query.items);
+}
+
+test "lastCodePointStart steps over whole code points" {
+    try std.testing.expectEqual(@as(usize, 3), lastCodePointStart("\xe6\x9d\xb1\xe4\xba\xac"));
+    try std.testing.expectEqual(@as(usize, 1), lastCodePointStart("a\xf0\x9f\x98\x80"));
+    try std.testing.expectEqual(@as(usize, 1), lastCodePointStart("ab"));
+    // invalid UTF-8 (stray continuation, cut-off sequence) goes a byte at a time
+    try std.testing.expectEqual(@as(usize, 1), lastCodePointStart("a\x80"));
+    try std.testing.expectEqual(@as(usize, 2), lastCodePointStart("a\xe6\x9d"));
+    try std.testing.expectEqual(@as(usize, 0), lastCodePointStart("\x80"));
 }
