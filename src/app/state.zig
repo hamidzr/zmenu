@@ -6,6 +6,7 @@ const confirm = @import("../confirm.zig");
 const display = @import("../display.zig");
 const layout = @import("../layout.zig");
 const menu = @import("../menu.zig");
+const pid = @import("../pid.zig");
 const theme = @import("theme.zig");
 const updates = @import("updates.zig");
 
@@ -41,7 +42,7 @@ pub const AppState = struct {
     styled_selected_row: ?usize = null,
     config: appconfig.Config,
     metrics: layout.Metrics,
-    pid_path: ?[]const u8,
+    pid_lock: ?pid.Lock,
     ipc_path: ?[]const u8,
     allocator: std.mem.Allocator,
     update_queue: ?*updates.UpdateQueue,

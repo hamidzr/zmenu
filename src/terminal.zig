@@ -19,12 +19,12 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
         std.process.exit(exit_codes.unknown_error);
     };
 
-    const pid_path = pid.create(allocator, config.menu_id) catch |err| {
+    const pid_lock = pid.create(allocator, config.menu_id) catch |err| {
         var buf: [256]u8 = undefined;
         io_compat.stderrPrint("{s}\n", .{pid.createErrorMessage(&buf, err, config.menu_id)}) catch {};
         std.process.exit(exit_codes.unknown_error);
     };
-    defer pid.remove(pid_path);
+    defer pid_lock.release();
 
     var tty = io_compat.openFileAbsolute("/dev/tty", .{ .mode = .read_write }) catch {
         io_compat.stderrPrint("zmenu: unable to open tty\n", .{}) catch {};

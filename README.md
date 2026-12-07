@@ -48,7 +48,7 @@ Exit codes tell a script what happened: 0 when an item was accepted, 2 when the 
 - Cmd+1 to Cmd+9 accept the corresponding item; the first nine rows show a dim command-key hint (the command symbol plus the digit). `numeric_selection_mode: off` turns them off and removes the column.
 - Ctrl+L clears the query.
 - IPC items can declare `action` (plain Enter label), `actions` (alternates with `mods`, such as Cmd+Enter) and `confirm`. Cmd/Alt/Shift/Ctrl+Enter accepts only when the selected item has an action with exactly those modifiers (otherwise a beep) and the output gains `mods`. A footer bar lists the Enter action, up to two alternates and `Cmd+K Actions`. Cmd+K opens an action panel for the selected item (Enter runs the chosen row, Esc or Cmd+K goes back). `confirm` needs a second Enter within 4 seconds, with the prompt shown in the row.
-- A pid file in the temp dir prevents multiple instances per menu id.
+- A pid file in the temp dir, flock-held for the process lifetime, prevents multiple instances per menu id; a crash releases it.
 - When `menu_id` is set, the last query + selection are stored under `~/Library/Caches/gmenu/<menu_id>/cache.yaml` (or `$XDG_CACHE_HOME/gmenu/` when that is set). Cache dir is created 0700 and cache.yaml / pid files 0600.
 - With a `menu_id` and no initial query, the menu opens with the last query already typed. `--no-restore-query` (`restore_query: false`, `GMENU_RESTORE_QUERY=false`) starts empty instead. `--auto-accept` never fires on a restored query; it waits until you edit it.
 
