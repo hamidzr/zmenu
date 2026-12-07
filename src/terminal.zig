@@ -156,12 +156,32 @@ const TtySource = struct {
         return io_compat.readByte(self.fd);
     }
 
+    /// macOS poll() answers POLLNVAL at once for /dev/tty, which left a bare Esc
+    /// waiting for the next key; a VMIN=0/VTIME read times out on any tty
     fn byteWithin(self: *TtySource, timeout_ms: i32) !?u8 {
-        var fds = [_]std.posix.pollfd{.{ .fd = self.fd, .events = std.posix.POLL.IN, .revents = 0 }};
-        if (try std.posix.poll(&fds, timeout_ms) == 0) return null;
-        return try io_compat.readByte(self.fd);
+        const saved = try std.posix.tcgetattr(self.fd);
+        var timed = saved;
+        timed.cc[@backingInt(std.posix.V.MIN)] = 0;
+        timed.cc[@backingInt(std.posix.V.TIME)] = vtimeDeciseconds(timeout_ms);
+        try std.posix.tcsetattr(self.fd, .NOW, timed);
+        defer std.posix.tcsetattr(self.fd, .NOW, saved) catch {};
+        var buf: [1]u8 = undefined;
+        if (try std.posix.read(self.fd, &buf) == 0) return null;
+        return buf[0];
     }
 };
+
+/// VTIME counts tenths of a second, 1..255; round up so a short wait is not zero (no timeout)
+fn vtimeDeciseconds(timeout_ms: i32) u8 {
+    return @intCast(std.math.clamp(@divFloor(timeout_ms + 99, 100), 1, 255));
+}
+
+test vtimeDeciseconds {
+    try std.testing.expectEqual(@as(u8, 1), vtimeDeciseconds(0));
+    try std.testing.expectEqual(@as(u8, 1), vtimeDeciseconds(100));
+    try std.testing.expectEqual(@as(u8, 2), vtimeDeciseconds(101));
+    try std.testing.expectEqual(@as(u8, 255), vtimeDeciseconds(60_000));
+}
 
 /// Query, rows and selection as plain state the key loop drives. Filtering and
 /// ranking are the GUI's: `menu.Model` with the configured search options.
