@@ -51,7 +51,7 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
             .redraw => try render(&tty, config.placeholder, &ui),
             .accept => break,
             .cancel => {
-                io_compat.filePrint(tty, "\r\n{s}Input cancelled\r\n", .{config.placeholder}) catch {};
+                io_compat.filePrint(tty, "\r\n{f}Input cancelled\r\n", .{printable(config.placeholder)}) catch {};
                 return exit_codes.user_canceled;
             },
         }
@@ -290,7 +290,7 @@ fn enableRawMode(fd: std.posix.fd_t) !std.posix.termios {
 
 fn render(tty: *std.Io.File, prompt: [:0]const u8, ui: *Session) !void {
     try io_compat.filePrint(tty, "\x1b[2J\x1b[H", .{});
-    try io_compat.filePrint(tty, "{s}: {s}\r\n", .{ prompt, ui.query.items });
+    try io_compat.filePrint(tty, "{f}: {f}\r\n", .{ printable(prompt), printable(ui.query.items) });
     try io_compat.filePrint(tty, "--------------------------------\r\n", .{});
 
     const numeric_enabled = ui.numericEnabled();
@@ -343,15 +343,35 @@ fn printable(text: []const u8) std.fmt.Alt([]const u8, formatPrintable) {
     return .{ .data = text };
 }
 
+/// C0, DEL and C1 controls, and bytes that are not UTF-8, print as '?'
 fn formatPrintable(text: []const u8, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-    for (text) |byte| {
-        try writer.writeByte(if (byte < 0x20 or byte == 0x7f) '?' else byte);
+    var i: usize = 0;
+    while (i < text.len) {
+        const len = std.unicode.utf8ByteSequenceLength(text[i]) catch 0;
+        const sequence = text[i..@min(text.len, i + len)];
+        const cp = if (len == 0 or sequence.len < len) null else std.unicode.utf8Decode(sequence) catch null;
+        if (cp == null) {
+            try writer.writeByte('?');
+            i += 1;
+            continue;
+        }
+        if (cp.? < 0x20 or (cp.? >= 0x7f and cp.? < 0xa0)) {
+            try writer.writeByte('?');
+        } else {
+            try writer.writeAll(sequence);
+        }
+        i += sequence.len;
     }
 }
 
 test printable {
     try std.testing.expectFmt("a?]52;c;eA==?b", "{f}", .{printable("a\x1b]52;c;eA==\x07b")});
     try std.testing.expectFmt("caf\xc3\xa9", "{f}", .{printable("caf\xc3\xa9")});
+    // C1 controls (U+0080..U+009F) act like Esc sequences on some terminals: CSI, OSC, ST
+    try std.testing.expectFmt("a?2Jb?52;c;eA==?", "{f}", .{printable("a\xc2\x9b2Jb\xc2\x9d52;c;eA==\xc2\x9c")});
+    // bytes that are not UTF-8 are not passed through raw either
+    try std.testing.expectFmt("?x??\xe6\x9d\xb1", "{f}", .{printable("\x9bx\xe6\x9d\xe6\x9d\xb1")});
+    try std.testing.expectFmt("a?b??", "{f}", .{printable("a\xffb\xe9\xe6")});
 }
 
 /// bytes as they arrive; a gap (`timeout`) is where a timed read gets nothing
