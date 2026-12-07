@@ -108,29 +108,36 @@ pub fn writeDefaultConfig(allocator: std.mem.Allocator, menu_id: [:0]const u8, d
     const dir = std.fs.path.dirname(path) orelse return error.InvalidPath;
     try paths.makePathAbsolute(dir);
 
-    const defaults = appconfig.defaults();
+    const text = try defaultConfigText(allocator, menu_id);
     const file = try io_compat.createFileAbsolute(path, .{ .exclusive = true });
     defer io_compat.closeFile(file);
+    try io_compat.filePrint(file, "{s}", .{text});
 
-    try io_compat.filePrint(
-        file,
+    return path;
+}
+
+/// what --init-config writes: every key with its default value
+pub fn defaultConfigText(allocator: std.mem.Allocator, menu_id: [:0]const u8) ![]const u8 {
+    const defaults = appconfig.defaults();
+    return std.fmt.allocPrint(
+        allocator,
         \\# gmenu config
         \\title: {s}
         \\prompt: {s}
         \\menu_id: "{s}"
-        \\search_method: fuzzy
-        \\preserve_order: false
-        \\levenshtein_fallback: true
-        \\initial_query: ""
-        \\restore_query: true
-        \\terminal_mode: false
-        \\follow_stdin: false
-        \\ipc_only: false
-        \\unique: false
-        \\auto_accept: false
-        \\accept_custom_selection: true
-        \\numeric_selection_mode: auto
-        \\show_icons: false
+        \\search_method: {s}
+        \\preserve_order: {}
+        \\levenshtein_fallback: {}
+        \\initial_query: "{s}"
+        \\restore_query: {}
+        \\terminal_mode: {}
+        \\follow_stdin: {}
+        \\ipc_only: {}
+        \\unique: {}
+        \\auto_accept: {}
+        \\accept_custom_selection: {}
+        \\numeric_selection_mode: {s}
+        \\show_icons: {}
         \\min_width: {d}
         \\min_height: {d}
         \\max_width: {d}
@@ -140,7 +147,7 @@ pub fn writeDefaultConfig(allocator: std.mem.Allocator, menu_id: [:0]const u8, d
         \\padding: {d}
         \\numeric_column_width: {d}
         \\icon_column_width: {d}
-        \\alternate_rows: true
+        \\alternate_rows: {}
         \\background_color: ""
         \\list_background_color: ""
         \\field_background_color: ""
@@ -148,13 +155,26 @@ pub fn writeDefaultConfig(allocator: std.mem.Allocator, menu_id: [:0]const u8, d
         \\secondary_text_color: ""
         \\selection_color: ""
         \\corner_radius: {d}
-        \\vibrancy: true
+        \\vibrancy: {}
         \\
     ,
         .{
             defaults.title,
             defaults.placeholder,
             menu_id,
+            @tagName(defaults.search.method),
+            defaults.search.preserve_order,
+            defaults.search.levenshtein_fallback,
+            defaults.initial_query,
+            defaults.restore_query,
+            defaults.terminal_mode,
+            defaults.follow_stdin,
+            defaults.ipc_only,
+            defaults.unique,
+            defaults.auto_accept,
+            defaults.accept_custom_selection,
+            @tagName(defaults.numeric_selection_mode),
+            defaults.show_icons,
             @as(i64, @intFromFloat(defaults.window_width)),
             @as(i64, @intFromFloat(defaults.window_height)),
             @as(i64, @intFromFloat(defaults.max_width)),
@@ -164,11 +184,11 @@ pub fn writeDefaultConfig(allocator: std.mem.Allocator, menu_id: [:0]const u8, d
             @as(i64, @intFromFloat(defaults.padding)),
             @as(i64, @intFromFloat(defaults.numeric_column_width)),
             @as(i64, @intFromFloat(defaults.icon_column_width)),
+            defaults.alternate_rows,
             @as(i64, @intFromFloat(defaults.corner_radius)),
+            defaults.vibrancy,
         },
     );
-
-    return path;
 }
 
 fn canonicalKeyIndex(key: []const u8) ?usize {
@@ -510,4 +530,14 @@ test "restore_query config key and env var" {
     test_env.set("GMENU_RESTORE_QUERY", "no");
     try env.applyEnv(allocator, &config, &diag);
     try std.testing.expect(!config.restore_query);
+}
+
+test "--init-config text loads back as the defaults" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try applyConfigContents(allocator, &config, &diag, try defaultConfigText(allocator, ""));
+    try std.testing.expectEqualDeep(appconfig.defaults(), config);
 }
