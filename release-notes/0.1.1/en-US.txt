@@ -1,0 +1,8 @@
+Homebrew now installs prebuilt zmenu and zmenuctl for Apple silicon and Intel Macs, so you no longer need Zig or the Xcode Command Line Tools.
+zmenu runs on macOS 13 and later, whichever Mac it was built on.
+zmenu --terminal works like the window: arrow keys move, Esc cancels, a digit picks a row, results rank the same, and you can type non-ASCII characters. Only your pick goes to stdout.
+Running zmenu in a terminal with nothing piped in prints a short hint instead of waiting.
+With a menu id, set restore_query: false or pass --no-restore-query to start with an empty search. A restored search never accepts a row by itself.
+zmenuctl has --version and exits with one clear line when a command is wrong or the menu can't be reached.
+zmenu --init-config writes the real defaults.
+Steadier updates from scripts: zmenuctl changes apply in the order they were sent, and only one menu opens at a time.
