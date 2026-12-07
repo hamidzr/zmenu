@@ -3,6 +3,46 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2026-12-07: bug-only round (terminal mode, settings, cache, highlight)
+
+Focus (operator batch): bugs only, after the drain-order and terminal UTF-8 tasks. Ran on macOS
+(arm64): unit tests, pseudo-terminal runs of the built binary (`--terminal` with piped items, keys
+written to the pty master; no windows), and headless CLI probes. A read-only subagent swept the
+plain modules (`accept`, `template`, `calc`, `confirm`, `row_text`, `actions`, `scope`, `display`,
+`cli/`, `cache`, `search/`), fuzzing `matchRanges` and `calc` without finding crashes.
+
+### Done
+
+1. **Bare Esc never cancelled `--terminal` on macOS** (reliability). Done in `220cb5a`. Evidence:
+   a pty run sending only Esc hung until killed, with both the installed build and HEAD; macOS
+   `poll()` on a `/dev/tty` fd returns POLLNVAL at once (checked in a pty child: poll answered
+   revents 32 in 0 ms, select waited the full 100 ms), so `byteWithin` fell into a blocking read.
+   The timed read now uses VMIN=0/VTIME. After: Esc exits 2, arrows (CSI and SS3) still move.
+2. **C1 controls in labels reached the tty** (security, terminal). Done in `c9759e3`. Evidence:
+   `printable()` replaced only C0 and DEL, so a stdin label with U+009B (CSI) or U+009D (OSC) was
+   written raw; the prompt line echoed the query unfiltered. Now C1, non-UTF-8 bytes and the
+   prompt line all go through the filter; tests in `terminal.zig`, pty run shows `bad?31mred`.
+3. **`--init-config` wrote `alternate_rows: true`** while the default is false (reliability).
+   Done in `2365bd5`. Every value in the template now comes from `config.defaults()`, and a test
+   loads the generated text back and expects exactly the defaults.
+4. **Direct-mode highlight ignored smart case** (ui-ux). Done in `afd4eb7`. Query `Alpha` on
+   `alpha Alpha` matched the second word but highlighted the first.
+5. **Restored query lost edge spaces** (reliability). Done in `142c032`. The cache trimmed values
+   on load, so a saved scope prefix `g ` came back as `g`; a selection with a line break split
+   into extra cache lines. Such values are now written as JSON strings and unquoted on load.
+6. **`nan`/`inf` sizes and signed hex colors were accepted** (reliability). Done in `0c61f0c`.
+   `--padding nan`, `GMENU_PADDING=inf` and `--text-color '#+f+f+f'` passed validation; a shared
+   `parse.parseNumber` and a hex-digit check now reject them with the usual one-line error.
+
+### Below the cutline
+
+7. **`mods` already in an item payload survives a plain Enter** (`accept.spliceFields`). Only a
+   client that puts its own top-level `mods` field in an item sees it. Recommended: leave as is
+   unless a client trips on it.
+8. **No repeatable pty check in the repo.** The terminal checks above used a throwaway Python pty
+   harness. Recommended: add a `scripts/terminal_pty_check` with the Esc, arrow, UTF-8 and C1
+   cases if `--terminal` keeps getting fixes.
+
 ## 2026-12-05: first run and install, env edge cases
 
 Focus (operator batch): first-run and install path. Ran on macOS (arm64): headless CLI probes with
