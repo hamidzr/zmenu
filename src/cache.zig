@@ -26,9 +26,9 @@ pub fn load(allocator: std.mem.Allocator, menu_id: []const u8) !?State {
     while (iter.next()) |line| {
         const trimmed = std.mem.trim(u8, line, " \t\r");
         if (fieldValue(trimmed, "last_query:")) |value| {
-            last_query = value;
+            last_query = unquote(allocator, value);
         } else if (fieldValue(trimmed, "last_selection:")) |value| {
-            last_selection = value;
+            last_selection = unquote(allocator, value);
         } else if (fieldValue(trimmed, "last_selection_time:") orelse fieldValue(trimmed, "last_entry_time:")) |value| {
             // last_entry_time is the legacy gmenu name
             last_selection_time = std.fmt.parseInt(i64, value, 10) catch 0;
@@ -63,6 +63,30 @@ fn fieldValue(line: []const u8, key: []const u8) ?[]const u8 {
     return std.mem.trim(u8, line[key.len..], " \t");
 }
 
+/// a double-quoted value is a JSON string (also a YAML double-quoted scalar);
+/// anything else, or a quote that does not parse, is taken as written
+fn unquote(allocator: std.mem.Allocator, value: []const u8) []const u8 {
+    if (value.len < 2 or value[0] != '"' or value[value.len - 1] != '"') return value;
+    return std.json.parseFromSliceLeaky([]const u8, allocator, value, .{ .allocate = .alloc_always }) catch value;
+}
+
+/// written bare unless trimming on load or a line break would change it
+fn needsQuotes(value: []const u8) bool {
+    if (value.len == 0) return false;
+    if (std.mem.indexOfAny(u8, value, "\n\r") != null) return true;
+    if (value[0] == '"' or std.mem.indexOfScalar(u8, " \t", value[0]) != null) return true;
+    return std.mem.indexOfScalar(u8, " \t", value[value.len - 1]) != null;
+}
+
+fn quoted(value: []const u8) std.fmt.Alt([]const u8, formatValue) {
+    return .{ .data = value };
+}
+
+fn formatValue(value: []const u8, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+    if (!needsQuotes(value)) return writer.writeAll(value);
+    try std.json.Stringify.encodeJsonString(value, .{}, writer);
+}
+
 pub fn save(allocator: std.mem.Allocator, menu_id: []const u8, state: State) !void {
     const dir = try cacheDir(allocator, menu_id);
     _ = try std.Io.Dir.cwd().createDirPathStatus(io_compat.globalIo(), dir, std.Io.File.Permissions.fromMode(0o700));
@@ -73,8 +97,8 @@ pub fn save(allocator: std.mem.Allocator, menu_id: []const u8, state: State) !vo
 
     try io_compat.filePrint(
         file,
-        "last_query: {s}\nlast_selection: {s}\nlast_selection_time: {d}\n",
-        .{ state.last_query, state.last_selection, state.last_selection_time },
+        "last_query: {f}\nlast_selection: {f}\nlast_selection_time: {d}\n",
+        .{ quoted(state.last_query), quoted(state.last_selection), state.last_selection_time },
     );
 }
 
@@ -126,6 +150,26 @@ test "save then load round-trips, legacy keys still parse" {
     try std.testing.expectEqualStrings("q", old.last_query);
     try std.testing.expectEqualStrings("", old.last_selection);
     try std.testing.expectEqual(@as(i64, 7), old.last_selection_time);
+}
+
+test "queries with edge whitespace, line breaks or quotes round-trip" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const scratch = try test_env.Scratch.init(allocator, "cache-quote");
+    defer scratch.deinit();
+    const guard = try test_env.Guard.init(allocator, &.{"XDG_CACHE_HOME"});
+    defer guard.restore();
+    test_env.set("XDG_CACHE_HOME", scratch.root);
+
+    // "g " is a scope prefix: dropping the space would turn the scope off
+    for ([_][]const u8{ "g ", " lead", "tab\t", "a\nlast_query: x", "\"quoted\"", "plain words", "say \"hi\"" }) |query| {
+        try save(allocator, "work", .{ .last_query = query, .last_selection = query, .last_selection_time = 3 });
+        const loaded = (try load(allocator, "work")).?;
+        try std.testing.expectEqualStrings(query, loaded.last_query);
+        try std.testing.expectEqualStrings(query, loaded.last_selection);
+        try std.testing.expectEqual(@as(i64, 3), loaded.last_selection_time);
+    }
 }
 
 test "start query: explicit beats cache, restore can be turned off" {
