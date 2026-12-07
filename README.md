@@ -8,7 +8,7 @@ Product page: [zmenu on Latent Byte](https://latentbyte.com/products/zmenu?utm_s
 
 ## Install
 
-With Homebrew (builds from source, needs the Xcode Command Line Tools):
+With Homebrew (prebuilt for Apple silicon and Intel, macOS 13 or later, no Zig or Xcode tools needed):
 
 ```bash
 brew install latentbyte/tap/zmenu

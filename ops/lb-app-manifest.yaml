@@ -17,7 +17,7 @@ spec:
       - type: command
         label: Homebrew (macOS)
         command: brew install latentbyte/tap/zmenu
-        description: Builds from source, so it needs the Xcode Command Line Tools.
+        description: Installs prebuilt binaries for Apple silicon and Intel Macs on macOS 13 or later. No Zig or Xcode tools needed.
     audiences:
       - developers
       - macos-users
@@ -36,7 +36,7 @@ spec:
       printf "alpha\nbravo\n" | zmenu
       ```
 
-      Pick a line and press Enter, and zmenu prints it in the terminal. Homebrew builds zmenu from source, so you need the Xcode Command Line Tools (`xcode-select --install`).
+      Pick a line and press Enter, and zmenu prints it in the terminal. Homebrew installs prebuilt binaries, so you need no Zig or Xcode tools.
 
       Installed Combo Switcher with Homebrew? You already have zmenu: its formula includes it, and Homebrew won't install both because each one ships a `zmenu` binary.
 
@@ -70,7 +70,7 @@ spec:
 
       ### Is there a Homebrew formula for zmenu?
 
-      Yes. `brew install latentbyte/tap/zmenu` builds zmenu from source; Homebrew fetches Zig for the build, and you need the Xcode Command Line Tools. There are no prebuilt binaries. You get two programs: `zmenu`, the menu, and `zmenuctl`, which sends items to a running menu. Combo Switcher's formula already includes both, so Homebrew refuses to install zmenu next to it.
+      Yes. `brew install latentbyte/tap/zmenu` installs prebuilt binaries for Apple silicon and Intel Macs on macOS 13 or later, with no Zig or Xcode tools needed. You get two programs: `zmenu`, the menu, and `zmenuctl`, which sends items to a running menu. Combo Switcher's formula already includes both, so Homebrew refuses to install zmenu next to it.
 
       ### Does zmenu work on Linux or Windows?
 
