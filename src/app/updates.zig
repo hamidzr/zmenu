@@ -141,6 +141,93 @@ fn freeLines(allocator: std.mem.Allocator, batch: []const ItemUpdate) void {
     }
 }
 
+/// what one drain changed, beyond the model's items
+pub const Drained = struct {
+    /// a set, append or prepend reached the model
+    items_changed: bool = false,
+    stream_closed: bool = false,
+    /// last message wins for loading; scopes stay until a message sends a list
+    meta: ?Meta = null,
+};
+
+fn parseUpdateItem(allocator: std.mem.Allocator, update: ItemUpdate) ?menu.MenuItem {
+    const line = update.line orelse return null;
+    return switch (update.source) {
+        .stdin => menu.parseItem(allocator, line, 0) catch null,
+        .ipc => menuItemFromIpc(allocator, line),
+    };
+}
+
+/// Applies drained queue entries to `model`. Items are allocated from
+/// `allocator`, meta from `meta_arena`; every line is freed with `queue_allocator`.
+pub fn applyDrained(
+    model: *menu.Model,
+    allocator: std.mem.Allocator,
+    queue_allocator: std.mem.Allocator,
+    meta_arena: std.mem.Allocator,
+    drained: []const ItemUpdate,
+) !Drained {
+    defer freeLines(queue_allocator, drained);
+    var result: Drained = .{};
+
+    for (drained) |update| {
+        switch (update.kind) {
+            .stream_closed => result.stream_closed = true,
+            .meta => if (update.line) |line| {
+                if (parseMeta(meta_arena, line)) |parsed| {
+                    const scopes = parsed.scopes orelse if (result.meta) |previous| previous.scopes else null;
+                    result.meta = .{ .loading = parsed.loading, .scopes = scopes };
+                }
+            },
+            .set, .append, .prepend => {},
+        }
+    }
+
+    // everything queued before the newest set is replaced by it
+    var first: usize = 0;
+    var index = drained.len;
+    while (index > 0) {
+        index -= 1;
+        if (drained[index].kind != .set) continue;
+        first = index;
+        while (first > 0 and drained[first - 1].kind == .set and drained[first - 1].batch == drained[index].batch) first -= 1;
+        break;
+    }
+
+    // one run per message, applied in queue order; consecutive appends share a run
+    var run = std.ArrayList(menu.MenuItem).empty;
+    defer run.deinit(allocator);
+    var run_kind: ?UpdateKind = null;
+    var run_batch: u64 = 0;
+    for (drained[first..]) |update| {
+        switch (update.kind) {
+            .meta, .stream_closed => continue,
+            .set, .append, .prepend => {},
+        }
+        const same_run = run_kind == update.kind and (update.kind == .append or run_batch == update.batch);
+        if (!same_run) {
+            if (run_kind) |kind| try applyRun(model, allocator, kind, run.items);
+            run.clearRetainingCapacity();
+            run_kind = update.kind;
+            run_batch = update.batch;
+            result.items_changed = true;
+        }
+        const item = parseUpdateItem(allocator, update) orelse continue;
+        try run.append(allocator, item);
+    }
+    if (run_kind) |kind| try applyRun(model, allocator, kind, run.items);
+    return result;
+}
+
+fn applyRun(model: *menu.Model, allocator: std.mem.Allocator, kind: UpdateKind, items: []const menu.MenuItem) !void {
+    switch (kind) {
+        .set => try model.setItems(allocator, items),
+        .prepend => try model.prependItems(allocator, items),
+        .append => try model.appendItems(allocator, items),
+        .stream_closed, .meta => unreachable,
+    }
+}
+
 pub const QueueState = struct {
     queue: ?*UpdateQueue,
     ipc_path: ?[]const u8,
@@ -691,4 +778,135 @@ test "pushes wake the consumer once until it drains" {
     allocator.free(queue.drain());
     queue.pushSignal(.append, .ipc, 0);
     try std.testing.expectEqual(@as(usize, 3), WakeCounter.calls);
+}
+
+const DrainHarness = struct {
+    arena: std.heap.ArenaAllocator,
+    queue: UpdateQueue,
+    model: menu.Model,
+
+    fn init(self: *DrainHarness, labels: []const []const u8, unique: bool) !void {
+        self.arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        self.queue = UpdateQueue.init(std.testing.allocator);
+        const allocator = self.arena.allocator();
+        const items = try allocator.alloc(menu.MenuItem, labels.len);
+        for (labels, items) |label, *item| {
+            item.* = .{ .label = try allocator.dupeSentinel(u8, label, 0), .index = 0, .icon = null };
+        }
+        self.model = try menu.Model.init(allocator, items, unique);
+    }
+
+    fn deinit(self: *DrainHarness) void {
+        self.queue.reset();
+        self.queue.items.deinit(std.testing.allocator);
+        self.arena.deinit();
+    }
+
+    fn ipc(self: *DrainHarness, payload: []const u8) void {
+        handleIpcPayload(&self.queue, payload);
+    }
+
+    fn stdinLine(self: *DrainHarness, line: []const u8) !void {
+        self.queue.pushOwned(.append, .stdin, try std.testing.allocator.dupe(u8, line), 0);
+    }
+
+    fn drain(self: *DrainHarness) !Drained {
+        const drained = self.queue.drain();
+        defer std.testing.allocator.free(drained);
+        const allocator = self.arena.allocator();
+        return applyDrained(&self.model, allocator, std.testing.allocator, allocator, drained);
+    }
+
+    fn expectLabels(self: *DrainHarness, expected: []const []const u8) !void {
+        try std.testing.expectEqual(expected.len, self.model.items.len);
+        for (expected, self.model.items) |label, item| {
+            try std.testing.expectEqualStrings(label, item.label);
+        }
+    }
+};
+
+test "drain drops appends queued before a later set" {
+    var h: DrainHarness = undefined;
+    try h.init(&.{"old"}, false);
+    defer h.deinit();
+    h.ipc("{\"v\":2,\"cmd\":\"append\",\"items\":[{\"label\":\"A\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"set\",\"items\":[{\"label\":\"B\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"append\",\"items\":[{\"label\":\"C\"}]}");
+    const result = try h.drain();
+    try std.testing.expect(result.items_changed);
+    try h.expectLabels(&.{ "B", "C" });
+}
+
+test "drain keeps message order across several prepends" {
+    var h: DrainHarness = undefined;
+    try h.init(&.{"old"}, false);
+    defer h.deinit();
+    h.ipc("{\"v\":2,\"cmd\":\"prepend\",\"items\":[{\"label\":\"A1\"},{\"label\":\"A2\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"prepend\",\"items\":[{\"label\":\"B\"}]}");
+    _ = try h.drain();
+    try h.expectLabels(&.{ "B", "A1", "A2", "old" });
+}
+
+test "drain applies set, prepend and append interleavings in order" {
+    var h: DrainHarness = undefined;
+    try h.init(&.{"old"}, false);
+    defer h.deinit();
+    h.ipc("{\"v\":2,\"cmd\":\"set\",\"items\":[{\"label\":\"S1\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"prepend\",\"items\":[{\"label\":\"P1\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"set\",\"items\":[{\"label\":\"S2\"},{\"label\":\"S3\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"append\",\"items\":[{\"label\":\"A1\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"prepend\",\"items\":[{\"label\":\"P2\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"append\",\"items\":[{\"label\":\"A2\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"prepend\",\"items\":[{\"label\":\"P3\"}]}");
+    _ = try h.drain();
+    try h.expectLabels(&.{ "P3", "P2", "S2", "S3", "A1", "A2" });
+}
+
+test "drain clears on an empty set after appends" {
+    var h: DrainHarness = undefined;
+    try h.init(&.{"old"}, false);
+    defer h.deinit();
+    h.ipc("{\"v\":2,\"cmd\":\"append\",\"items\":[{\"label\":\"A\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"set\",\"items\":[]}");
+    const result = try h.drain();
+    try std.testing.expect(result.items_changed);
+    try h.expectLabels(&.{});
+}
+
+test "drain keeps stdin and IPC in arrival order" {
+    var h: DrainHarness = undefined;
+    try h.init(&.{}, false);
+    defer h.deinit();
+    try h.stdinLine("s1");
+    h.ipc("{\"v\":2,\"cmd\":\"set\",\"items\":[{\"label\":\"B\"}]}");
+    try h.stdinLine("s2");
+    h.ipc("{\"v\":2,\"cmd\":\"prepend\",\"items\":[{\"label\":\"P\"}]}");
+    try h.stdinLine("s3");
+    h.queue.pushSignal(.stream_closed, .stdin, 0);
+    const result = try h.drain();
+    try std.testing.expect(result.stream_closed);
+    try h.expectLabels(&.{ "P", "B", "s2", "s3" });
+}
+
+test "drain with unique matches applying each message in turn" {
+    var h: DrainHarness = undefined;
+    try h.init(&.{}, true);
+    defer h.deinit();
+    h.ipc("{\"v\":2,\"cmd\":\"prepend\",\"items\":[{\"label\":\"x\"},{\"label\":\"y\"}]}");
+    h.ipc("{\"v\":2,\"cmd\":\"prepend\",\"items\":[{\"label\":\"z\"},{\"label\":\"x\"}]}");
+    _ = try h.drain();
+    try h.expectLabels(&.{ "z", "x", "y" });
+}
+
+test "drain merges meta: last loading wins, scopes persist" {
+    var h: DrainHarness = undefined;
+    try h.init(&.{}, false);
+    defer h.deinit();
+    h.ipc("{\"v\":3,\"cmd\":\"append\",\"loading\":true,\"scopes\":[{\"prefix\":\"t\",\"kind\":\"tab\"}]}");
+    h.ipc("{\"v\":3,\"cmd\":\"append\",\"items\":[{\"label\":\"a\"}]}");
+    const result = try h.drain();
+    const meta = result.meta.?;
+    try std.testing.expect(!meta.loading);
+    try std.testing.expectEqualStrings("tab", meta.scopes.?[0].kind);
+    try h.expectLabels(&.{"a"});
 }

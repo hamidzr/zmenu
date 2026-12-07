@@ -450,73 +450,22 @@ pub fn drainUpdates() void {
     const updates_slice = queue.drain();
     if (updates_slice.len == 0) return;
 
-    var saw_stream_closed = false;
-    var latest_set_batch: ?u64 = null;
-    for (updates_slice) |update| {
-        if (update.kind == .stream_closed) {
-            saw_stream_closed = true;
-            continue;
-        }
-        if (update.kind != .set) continue;
-        if (latest_set_batch == null or update.batch > latest_set_batch.?) {
-            latest_set_batch = update.batch;
-        }
-    }
-
-    var set_items = std.ArrayList(menu.MenuItem).empty;
-    defer set_items.deinit(app_state.allocator);
-    var prepend_items = std.ArrayList(menu.MenuItem).empty;
-    defer prepend_items.deinit(app_state.allocator);
-    var append_items = std.ArrayList(menu.MenuItem).empty;
-    defer append_items.deinit(app_state.allocator);
-
     var meta_arena = std.heap.ArenaAllocator.init(app_state.allocator);
     defer meta_arena.deinit();
-    var meta: ?updates.Meta = null;
-    for (updates_slice) |update| {
-        if (update.kind == .stream_closed) continue;
-        if (update.kind == .meta) {
-            if (update.line) |line| {
-                if (updates.parseMeta(meta_arena.allocator(), line)) |parsed| {
-                    // the last message wins for loading; scopes stay until a message sends a list
-                    const scopes = parsed.scopes orelse if (meta) |previous| previous.scopes else null;
-                    meta = .{ .loading = parsed.loading, .scopes = scopes };
-                }
-                queue.allocator.free(line);
-            }
-            continue;
-        }
-        if (update.kind == .set and latest_set_batch != null and update.batch != latest_set_batch.?) {
-            if (update.line) |line| {
-                queue.allocator.free(line);
-            }
-            continue;
-        }
-        const line = update.line orelse continue;
-        const item = switch (update.source) {
-            .stdin => menu.parseItem(app_state.allocator, line, 0) catch {
-                queue.allocator.free(line);
-                continue;
-            },
-            .ipc => updates.menuItemFromIpc(app_state.allocator, line) orelse {
-                queue.allocator.free(line);
-                continue;
-            },
-        };
-        queue.allocator.free(line);
-        switch (update.kind) {
-            .set => set_items.append(app_state.allocator, item) catch {},
-            .prepend => prepend_items.append(app_state.allocator, item) catch {},
-            .append => append_items.append(app_state.allocator, item) catch {},
-            .stream_closed, .meta => unreachable,
-        }
-    }
+    const drained = updates.applyDrained(
+        &app_state.model,
+        app_state.allocator,
+        queue.allocator,
+        meta_arena.allocator(),
+        updates_slice,
+    );
     queue.allocator.free(updates_slice);
+    const result = drained catch return;
 
-    // scopes before items: the refilter below sees both
+    // scopes are copied into the model; the refilter below sees both
     var meta_changed = false;
     var scopes_changed = false;
-    if (meta) |applied| {
+    if (result.meta) |applied| {
         if (app_state.client_loading != applied.loading) {
             app_state.client_loading = applied.loading;
             meta_changed = true;
@@ -528,17 +477,8 @@ pub fn drainUpdates() void {
         }
     }
 
-    const has_set = latest_set_batch != null;
-    const has_item_updates = has_set or prepend_items.items.len > 0 or append_items.items.len > 0;
-    if (has_set) {
-        app_state.model.setItems(app_state.allocator, set_items.items) catch return;
-    }
-    if (has_item_updates and prepend_items.items.len > 0) {
-        app_state.model.prependItems(app_state.allocator, prepend_items.items) catch return;
-    }
-    if (has_item_updates and append_items.items.len > 0) {
-        app_state.model.appendItems(app_state.allocator, append_items.items) catch return;
-    }
+    const has_item_updates = result.items_changed;
+    const saw_stream_closed = result.stream_closed;
     // the first update (or the end of the stream) ends "Loading..."
     const first_load = !app_state.loaded and (has_item_updates or saw_stream_closed);
     if (first_load) app_state.loaded = true;
