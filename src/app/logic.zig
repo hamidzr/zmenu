@@ -5,7 +5,6 @@ const action_panel = @import("../action_panel.zig");
 const actions = @import("../actions.zig");
 const cache = @import("../cache.zig");
 const io_compat = @import("../io_compat.zig");
-const pid = @import("../pid.zig");
 const time_compat = @import("../time_compat.zig");
 const objc_helpers = @import("objc_helpers.zig");
 const confirm = @import("../confirm.zig");
@@ -29,12 +28,11 @@ pub const AutoAcceptTrigger = enum {
 };
 
 pub fn quit(app_state: *state.AppState, code: u8) noreturn {
-    if (app_state.pid_path) |path| {
-        pid.remove(path);
-    }
+    // socket first: once the pid file is gone the next instance may bind its own
     if (app_state.ipc_path) |path| {
         io_compat.deleteFileAbsolute(path) catch {};
     }
+    if (app_state.pid_lock) |lock| lock.release();
     std.process.exit(code);
 }
 

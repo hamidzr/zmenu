@@ -93,19 +93,19 @@ pub fn run(cli_config: appconfig.Config) !void {
 
     time_compat.startupStage("items_read");
     // a snapshot must not collide with a live instance of the same menu id
-    const pid_path: ?[]const u8 = if (snap != null) null else pid.create(allocator, config.menu_id) catch |err| {
+    const pid_lock: ?pid.Lock = if (snap != null) null else pid.create(allocator, config.menu_id) catch |err| {
         var buf: [256]u8 = undefined;
         io_compat.stderrPrint("{s}\n", .{pid.createErrorMessage(&buf, err, config.menu_id)}) catch {};
         std.process.exit(exit_codes.unknown_error);
     };
-    defer if (pid_path) |path| pid.remove(path);
+    defer if (pid_lock) |lock| lock.release();
 
     // open the IPC socket before the app activates, so a failure exits without
     // taking focus; no socket in snapshot mode: opening one would replace a live instance's
     const queue = if (snap != null) updates.QueueState{ .queue = null, .ipc_path = null } else startUpdateQueue(config) catch |err| {
         var buf: [512]u8 = undefined;
         io_compat.stderrPrint("{s}\n", .{updates.ipcStartErrorMessage(&buf, err, config.menu_id)}) catch {};
-        if (pid_path) |path| pid.remove(path);
+        if (pid_lock) |lock| lock.release();
         std.process.exit(exit_codes.unknown_error);
     };
     defer queue.deinit();
@@ -509,7 +509,7 @@ pub fn run(cli_config: appconfig.Config) !void {
         .palette = palette,
         .config = config,
         .metrics = metrics,
-        .pid_path = pid_path,
+        .pid_lock = pid_lock,
         .allocator = allocator,
         .update_queue = queue.queue,
         .ipc_path = queue.ipc_path,
