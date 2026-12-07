@@ -276,39 +276,39 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
         return;
     }
     if (eqKey(key, "min_width")) {
-        config.window_width = try std.fmt.parseFloat(f64, value);
+        config.window_width = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "min_height")) {
-        config.window_height = try std.fmt.parseFloat(f64, value);
+        config.window_height = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "max_width")) {
-        config.max_width = try std.fmt.parseFloat(f64, value);
+        config.max_width = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "max_height")) {
-        config.max_height = try std.fmt.parseFloat(f64, value);
+        config.max_height = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "row_height")) {
-        config.row_height = try std.fmt.parseFloat(f64, value);
+        config.row_height = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "field_height")) {
-        config.field_height = try std.fmt.parseFloat(f64, value);
+        config.field_height = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "padding")) {
-        config.padding = try std.fmt.parseFloat(f64, value);
+        config.padding = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "numeric_column_width")) {
-        config.numeric_column_width = try std.fmt.parseFloat(f64, value);
+        config.numeric_column_width = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "icon_column_width")) {
-        config.icon_column_width = try std.fmt.parseFloat(f64, value);
+        config.icon_column_width = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "alternate_rows")) {
@@ -316,7 +316,7 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
         return;
     }
     if (eqKey(key, "corner_radius")) {
-        config.corner_radius = try std.fmt.parseFloat(f64, value);
+        config.corner_radius = try parse.parseNumber(value);
         return;
     }
     if (eqKey(key, "vibrancy")) {

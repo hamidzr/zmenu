@@ -147,39 +147,39 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             continue;
         }
         if (std.mem.eql(u8, arg, "--min-width")) {
-            config.window_width = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.window_width = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--min-height")) {
-            config.window_height = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.window_height = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--max-width")) {
-            config.max_width = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.max_width = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--max-height")) {
-            config.max_height = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.max_height = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--row-height")) {
-            config.row_height = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.row_height = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--field-height")) {
-            config.field_height = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.field_height = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--padding")) {
-            config.padding = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.padding = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--numeric-column-width")) {
-            config.numeric_column_width = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.numeric_column_width = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--icon-column-width")) {
-            config.icon_column_width = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.icon_column_width = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--alternate-rows")) {
@@ -187,7 +187,7 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             continue;
         }
         if (std.mem.eql(u8, arg, "--corner-radius")) {
-            config.corner_radius = try std.fmt.parseFloat(f64, try nextValue(args, &i, diag));
+            config.corner_radius = try parse.parseNumber(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--no-vibrancy")) {
@@ -241,7 +241,7 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
 fn isUnknownFlag(arg: []const u8) bool {
     if (arg.len < 2 or arg[0] != '-') return false;
     if (std.mem.eql(u8, arg, "--")) return false;
-    _ = std.fmt.parseFloat(f64, arg) catch return true;
+    _ = parse.parseNumber(arg) catch return true;
     return false;
 }
 

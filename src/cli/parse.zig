@@ -125,7 +125,15 @@ fn parseHexColor(value: []const u8) !appconfig.Color {
 }
 
 fn parseHexByte(value: []const u8) !u8 {
+    for (value) |c| if (!std.ascii.isHex(c)) return error.InvalidColor;
     return std.fmt.parseInt(u8, value, 16);
+}
+
+/// a size or other numeric setting; nan and inf parse as floats but are not sizes
+pub fn parseNumber(value: []const u8) !f64 {
+    const number = try std.fmt.parseFloat(f64, value);
+    if (!std.math.isFinite(number)) return error.InvalidCharacter;
+    return number;
 }
 
 test "search method names match case-insensitively" {
@@ -161,6 +169,17 @@ test "colors parse hex with optional alpha and none" {
     try std.testing.expect(try parseColorOptional("none") == null);
     try std.testing.expect(try parseColorOptional("") == null);
     try std.testing.expectError(error.InvalidColor, parseColorOptional("#abc"));
+    // parseInt would take a sign; a color is hex digits only
+    try std.testing.expectError(error.InvalidColor, parseColorOptional("#+f+f+f"));
+    try std.testing.expectError(error.InvalidColor, parseColorOptional("-0-0-0"));
+    try std.testing.expectError(error.InvalidColor, parseColorOptional("#zz0000"));
+}
+
+test "numbers must be finite" {
+    try std.testing.expectEqual(@as(f64, 12.5), try parseNumber("12.5"));
+    for ([_][]const u8{ "nan", "inf", "-inf", "NaN", "infinity", "wide" }) |value| {
+        try std.testing.expectError(error.InvalidCharacter, parseNumber(value));
+    }
 }
 
 test "errors name their source and value" {

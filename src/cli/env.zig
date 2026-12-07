@@ -36,37 +36,37 @@ pub fn applyEnv(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *
     }
 
     if (try envValue(allocator, diag, "GMENU_MIN_WIDTH")) |value| {
-        config.window_width = try std.fmt.parseFloat(f64, value);
+        config.window_width = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_MIN_HEIGHT")) |value| {
-        config.window_height = try std.fmt.parseFloat(f64, value);
+        config.window_height = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_MAX_WIDTH")) |value| {
-        config.max_width = try std.fmt.parseFloat(f64, value);
+        config.max_width = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_MAX_HEIGHT")) |value| {
-        config.max_height = try std.fmt.parseFloat(f64, value);
+        config.max_height = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_ROW_HEIGHT")) |value| {
-        config.row_height = try std.fmt.parseFloat(f64, value);
+        config.row_height = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_FIELD_HEIGHT")) |value| {
-        config.field_height = try std.fmt.parseFloat(f64, value);
+        config.field_height = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_PADDING")) |value| {
-        config.padding = try std.fmt.parseFloat(f64, value);
+        config.padding = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_NUMERIC_COLUMN_WIDTH")) |value| {
-        config.numeric_column_width = try std.fmt.parseFloat(f64, value);
+        config.numeric_column_width = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_ICON_COLUMN_WIDTH")) |value| {
-        config.icon_column_width = try std.fmt.parseFloat(f64, value);
+        config.icon_column_width = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_ALTERNATE_ROWS")) |value| {
         config.alternate_rows = try parse.parseBool(value);
     }
     if (try envValue(allocator, diag, "GMENU_CORNER_RADIUS")) |value| {
-        config.corner_radius = try std.fmt.parseFloat(f64, value);
+        config.corner_radius = try parse.parseNumber(value);
     }
     if (try envValue(allocator, diag, "GMENU_VIBRANCY")) |value| {
         config.vibrancy = try parse.parseBool(value);
