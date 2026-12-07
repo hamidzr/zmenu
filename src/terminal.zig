@@ -86,8 +86,8 @@ const escape_timeout_ms: i32 = 100;
 /// longest CSI sequence read before giving up on it
 const csi_max_len: usize = 16;
 
-/// Reads one key from `source`, which has `byte() !u8` and `byteWithin(ms) !?u8`
-/// (null when nothing arrived in time). Arrows, Tab, Shift-Tab and Ctrl-N/P
+/// Reads one key from `source`, which has `byte() !u8`, `byteWithin(ms) !?u8`
+/// (null when nothing arrived in time) and `unread(u8)` for one byte read ahead. Arrows, Tab, Shift-Tab and Ctrl-N/P
 /// move; a bare Esc (nothing following within the timeout) or Ctrl-C cancels.
 /// UTF-8 sequences arrive as one `.char`; invalid or truncated ones are `.none`.
 pub fn decodeKey(source: anytype) !Key {
@@ -105,13 +105,19 @@ pub fn decodeKey(source: anytype) !Key {
     };
 }
 
-/// the rest of a multi-byte sequence arrives with its lead byte, so a gap ends it
+/// the rest of a multi-byte sequence arrives with its lead byte, so a gap ends
+/// it; a byte that cannot continue it is put back to be read as its own key
 fn decodeUtf8(source: anytype, lead: u8) !Key {
     var buf: [4]u8 = undefined;
     buf[0] = lead;
     const len = std.unicode.utf8ByteSequenceLength(lead) catch return .none;
     for (buf[1..len]) |*slot| {
-        slot.* = try source.byteWithin(escape_timeout_ms) orelse return .none;
+        const next = try source.byteWithin(escape_timeout_ms) orelse return .none;
+        if (next & 0xc0 != 0x80) {
+            source.unread(next);
+            return .none;
+        }
+        slot.* = next;
     }
     const cp = std.unicode.utf8Decode(buf[0..len]) catch return .none;
     return .{ .char = cp };
@@ -151,14 +157,28 @@ fn arrowKey(final: u8) Key {
 
 const TtySource = struct {
     fd: std.posix.fd_t,
+    /// a byte read ahead and put back
+    pending: ?u8 = null,
+
+    fn unread(self: *TtySource, b: u8) void {
+        self.pending = b;
+    }
 
     fn byte(self: *TtySource) !u8 {
+        if (self.pending) |b| {
+            self.pending = null;
+            return b;
+        }
         return io_compat.readByte(self.fd);
     }
 
     /// macOS poll() answers POLLNVAL at once for /dev/tty, which left a bare Esc
     /// waiting for the next key; a VMIN=0/VTIME read times out on any tty
     fn byteWithin(self: *TtySource, timeout_ms: i32) !?u8 {
+        if (self.pending) |b| {
+            self.pending = null;
+            return b;
+        }
         const saved = try std.posix.tcgetattr(self.fd);
         var timed = saved;
         timed.cc[@backingInt(std.posix.V.MIN)] = 0;
@@ -401,6 +421,11 @@ const FakeSource = struct {
 
     const timeout: u8 = 0xff;
 
+    /// the byte just read goes back
+    fn unread(self: *FakeSource, _: u8) void {
+        self.pos -= 1;
+    }
+
     fn byte(self: *FakeSource) !u8 {
         while (self.pos < self.bytes.len) {
             const b = self.bytes[self.pos];
@@ -573,6 +598,8 @@ test "decodeKey assembles UTF-8 into code points" {
     try expectKeys("\xe0\x80\x80\xed\xa0\x80", &.{ .none, .none });
     // a lead byte cut off by a gap is dropped; what follows is read normally
     try expectKeys("\xc3\xffb", &.{ .none, .{ .char = 'b' } });
+    // a lead byte followed by a non-continuation byte keeps that byte as its own key
+    try expectKeys("\xc3b\xe6\x9d\x1b", &.{ .none, .{ .char = 'b' }, .none, .cancel });
 }
 
 fn typeBytes(ui: *Session, allocator: std.mem.Allocator, bytes: []const u8) !void {
