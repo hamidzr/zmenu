@@ -164,12 +164,25 @@ pub fn startUpdateQueue(config: appconfig.Config) !QueueState {
     const queue = try std.heap.c_allocator.create(UpdateQueue);
     queue.* = UpdateQueue.init(std.heap.c_allocator);
 
-    const ipc_path = startIpcServer(queue, config.menu_id);
+    const ipc_path = startIpcServer(queue, config.menu_id) catch |err| {
+        std.heap.c_allocator.destroy(queue);
+        return err;
+    };
     if (config.ipc_only) {
         queue.reset();
     }
 
     return .{ .queue = queue, .ipc_path = ipc_path };
+}
+
+/// one line for stderr when the IPC socket cannot be opened
+pub fn ipcStartErrorMessage(buf: []u8, err: anyerror, menu_id: []const u8) []const u8 {
+    var scratch: [4096]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&scratch);
+    const path = ipc.socketPathUnchecked(fba.allocator(), menu_id) catch null;
+    var inner: [384]u8 = undefined;
+    const detail = ipc.socketPathErrorMessage(&inner, err, path);
+    return std.fmt.bufPrint(buf, "zmenu: cannot start the IPC server: {s}", .{detail}) catch "zmenu: cannot start the IPC server";
 }
 
 pub fn followStdinThread(queue: *UpdateQueue) void {
@@ -263,22 +276,17 @@ fn buildMenuItem(allocator: std.mem.Allocator, payload: []const u8) !menu.MenuIt
     };
 }
 
-fn startIpcServer(queue: *UpdateQueue, menu_id: []const u8) ?[]const u8 {
-    const path = ipc.socketPath(std.heap.c_allocator, menu_id) catch return null;
-    var server = openIpcServer(path) catch return null;
+fn startIpcServer(queue: *UpdateQueue, menu_id: []const u8) ![]const u8 {
+    const path = try ipc.socketPath(std.heap.c_allocator, menu_id);
+    errdefer std.heap.c_allocator.free(path);
+    var server = try openIpcServer(path);
+    errdefer server.deinit(io_compat.globalIo());
 
-    const server_ptr = std.heap.c_allocator.create(std.Io.net.Server) catch {
-        server.deinit(io_compat.globalIo());
-        return null;
-    };
+    const server_ptr = try std.heap.c_allocator.create(std.Io.net.Server);
+    errdefer std.heap.c_allocator.destroy(server_ptr);
     server_ptr.* = server;
 
-    _ = std.Thread.spawn(.{}, ipcServerLoop, .{ server_ptr, queue }) catch {
-        server.deinit(io_compat.globalIo());
-        std.heap.c_allocator.destroy(server_ptr);
-        return null;
-    };
-
+    _ = try std.Thread.spawn(.{}, ipcServerLoop, .{ server_ptr, queue });
     return path;
 }
 

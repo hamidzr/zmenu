@@ -15,6 +15,8 @@ The socket lives in the OS temp directory:
 
 `$TMPDIR` falls back to `$TMP`, `$TEMP` (empty values are skipped), then the per-user Darwin temp dir (`confstr(_CS_DARWIN_USER_TEMP_DIR)`), then `$XDG_RUNTIME_DIR`, then a 0700 `/tmp/zmenu-<uid>`. Never the shared `/tmp`. combo-switcher (`pkg/usertmp`) computes the same directory; change both together.
 
+The full socket path must fit `sockaddr_un`: at most 103 bytes on macOS (107 on Linux). With a typical 48-byte macOS `$TMPDIR` that leaves 43 characters for the menu id. `zmenu --ipc-only` / `--follow-stdin` and `zmenuctl` (including `--socket`) reject a longer path with a message and exit 1.
+
 ## Framing
 
 Each message is sent as:

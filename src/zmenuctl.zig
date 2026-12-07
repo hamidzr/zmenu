@@ -112,7 +112,13 @@ fn send(allocator: std.mem.Allocator, socket_override: ?[]const u8, menu_id: []c
     if (payload.len > ipc_max_payload) {
         fail("message is {d} bytes; zmenu drops messages over {d}", .{ payload.len, ipc_max_payload });
     }
-    const socket_path = socket_override orelse try ipc.socketPath(allocator, menu_id);
+    var msg_buf: [512]u8 = undefined;
+    const socket_path = socket_override orelse ipc.socketPath(allocator, menu_id) catch |err| {
+        fail("{s}", .{ipc.socketPathErrorMessage(&msg_buf, err, ipc.socketPathUnchecked(allocator, menu_id) catch null)});
+    };
+    ipc.checkSocketPath(socket_path) catch |err| {
+        fail("{s}", .{ipc.socketPathErrorMessage(&msg_buf, err, socket_path)});
+    };
     const address = std.Io.net.UnixAddress.init(socket_path) catch |err| {
         fail("bad socket path {s} ({s})", .{ socket_path, @errorName(err) });
     };

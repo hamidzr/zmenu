@@ -100,6 +100,16 @@ pub fn run(cli_config: appconfig.Config) !void {
     };
     defer if (pid_path) |path| pid.remove(path);
 
+    // open the IPC socket before the app activates, so a failure exits without
+    // taking focus; no socket in snapshot mode: opening one would replace a live instance's
+    const queue = if (snap != null) updates.QueueState{ .queue = null, .ipc_path = null } else startUpdateQueue(config) catch |err| {
+        var buf: [512]u8 = undefined;
+        io_compat.stderrPrint("{s}\n", .{updates.ipcStartErrorMessage(&buf, err, config.menu_id)}) catch {};
+        if (pid_path) |path| pid.remove(path);
+        std.process.exit(exit_codes.unknown_error);
+    };
+    defer queue.deinit();
+
     const start = cache.startQuery(allocator, config.initial_query, config.menu_id, snap == null and config.restore_query);
     const initial_query = start.query;
 
@@ -472,10 +482,7 @@ pub fn run(cli_config: appconfig.Config) !void {
         content_view.msgSend(void, "addSubview:", .{spinner});
     }
 
-    // no socket in snapshot mode: opening one would replace a live instance's
-    const queue = if (snap != null) updates.QueueState{ .queue = null, .ipc_path = null } else try startUpdateQueue(config);
     time_compat.startupStage("ui_built");
-    defer queue.deinit();
 
     var app_state = state.AppState{
         .model = try menu.Model.init(allocator, items, config.unique),
