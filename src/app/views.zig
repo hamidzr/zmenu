@@ -162,7 +162,7 @@ pub fn configureItemCell(app_state: *state.AppState, cell: objc.Object, row: usi
         if (subtitle) |text| subtitle_ranges = highlight.matchRanges(text, query, method, &subtitle_buffer);
     }
 
-    if (subtitle == null and label_ranges.len == 0) {
+    if (subtitle == null and label_ranges.len == 0 and std.mem.indexOfScalar(u8, label, 0) == null) {
         label_view.msgSend(void, "setStringValue:", .{nsString(label)});
         label_view.msgSend(void, "setFont:", .{app_state.row_font});
         label_view.msgSend(void, "setTextColor:", .{color});
@@ -209,11 +209,13 @@ fn styledRowString(app_state: *state.AppState, row: RowString) objc.Object {
     attributes.msgSend(void, "setObject:forKey:", .{ paragraph, nsString("NSParagraphStyle") });
 
     // label and subtitle are one string, so tail truncation cuts the subtitle first
-    var joined: ?[:0]u8 = null;
+    // composing also swaps NUL bytes for U+FFFD so spans match the drawn string;
+    // on OOM draw the label with no spans rather than risk out-of-range ones
+    const joined: ?[:0]u8 = row_text.compose(std.heap.c_allocator, row.label, row.subtitle) catch null;
     defer if (joined) |text| std.heap.c_allocator.free(text);
-    if (row.subtitle) |subtitle| joined = row_text.compose(std.heap.c_allocator, row.label, subtitle) catch null;
     const text: [:0]const u8 = joined orelse row.label;
-    const has_subtitle = joined != null;
+    const has_spans = joined != null;
+    const has_subtitle = has_spans and row.subtitle != null;
 
     const attributed = NSMutableAttributedString.msgSend(objc.Object, "alloc", .{})
         .msgSend(objc.Object, "initWithString:attributes:", .{ nsString(text), attributes });
@@ -228,6 +230,7 @@ fn styledRowString(app_state: *state.AppState, row: RowString) objc.Object {
             if (row.tint) |accent| addAttribute(attributed, "NSColor", accent, hit);
         }
     }
+    if (!has_spans) return attributed.msgSend(objc.Object, "autorelease", .{});
     for (row.label_ranges) |range| {
         const hit = row_text.labelSpan(row.label, range);
         addAttribute(attributed, "NSFont", app_state.bold_font, hit);
