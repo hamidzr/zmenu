@@ -37,8 +37,8 @@ pub fn sahilmScore(pattern: []const u8, candidate: []const u8) ?i32 {
             }
             if (matched_count > 0) {
                 const bonus = adjacentCharBonus(last_index, last_match_index, curr_adjacent_bonus);
-                score += bonus;
-                curr_adjacent_bonus += bonus;
+                score +|= bonus;
+                curr_adjacent_bonus +|= bonus;
             }
             if (score > best_score) {
                 best_score = score;
@@ -61,7 +61,7 @@ pub fn sahilmScore(pattern: []const u8, candidate: []const u8) ?i32 {
                     const penalty = @as(i32, @intCast(matched_index)) * unmatched_leading_char_penalty;
                     best_score += @max(penalty, max_unmatched_leading_char_penalty);
                 }
-                total_score += best_score;
+                total_score +|= best_score;
                 matched_count += 1;
                 last_match_index = matched_index;
                 best_score = -1;
@@ -74,14 +74,14 @@ pub fn sahilmScore(pattern: []const u8, candidate: []const u8) ?i32 {
         if (pattern_index >= pattern.len) break;
     }
 
-    total_score += @as(i32, @intCast(matched_count)) - @as(i32, @intCast(candidate.len));
+    total_score +|= @as(i32, @intCast(matched_count)) - @as(i32, @intCast(candidate.len));
     if (matched_count == pattern.len) return total_score;
     return null;
 }
 
 fn adjacentCharBonus(i: isize, last_match: isize, current_bonus: i32) i32 {
     if (last_match == i) {
-        return current_bonus * 2 + adjacent_match_bonus;
+        return current_bonus *| 2 +| adjacent_match_bonus;
     }
     return 0;
 }
@@ -91,4 +91,17 @@ fn isSeparator(c: u8) bool {
         '/', '-', '_', ' ', '.', '\\' => true,
         else => false,
     };
+}
+
+test "long contiguous match does not overflow" {
+    const q = "abcdefghijklmnopqrstuvwxyzabcdefghijklmn";
+    const s = sahilmScore(q, q) orelse return error.TestUnexpectedResult;
+    try std.testing.expect(s > 0);
+    const path = sahilmScore("projects/zmenu/src/m", "projects/zmenu/src/menu.zig") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(path > 0);
+}
+
+test "many adjacencies split by a gap do not overflow" {
+    const s = sahilmScore("abcdefghijklmnopqrstuvwxyz", "abcdefghij-klmnopqrstuvwxyz") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(s > 0);
 }
