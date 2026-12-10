@@ -255,9 +255,8 @@ pub fn startUpdateQueue(config: appconfig.Config) !QueueState {
         std.heap.c_allocator.destroy(queue);
         return err;
     };
-    if (config.ipc_only) {
-        queue.reset();
-    }
+    // no reset here: the queue is new, and a fast client may already have sent
+    // the frame the menu is waiting for
 
     return .{ .queue = queue, .ipc_path = ipc_path };
 }
@@ -366,6 +365,12 @@ fn buildMenuItem(allocator: std.mem.Allocator, payload: []const u8) !menu.MenuIt
 fn startIpcServer(queue: *UpdateQueue, menu_id: []const u8) ![]const u8 {
     const path = try ipc.socketPath(std.heap.c_allocator, menu_id);
     errdefer std.heap.c_allocator.free(path);
+    try serveIpcAt(queue, path);
+    return path;
+}
+
+/// binds `path` and serves it on a detached thread
+fn serveIpcAt(queue: *UpdateQueue, path: []const u8) !void {
     var server = try openIpcServer(path);
     errdefer server.deinit(io_compat.globalIo());
 
@@ -373,8 +378,8 @@ fn startIpcServer(queue: *UpdateQueue, menu_id: []const u8) ![]const u8 {
     errdefer std.heap.c_allocator.destroy(server_ptr);
     server_ptr.* = server;
 
-    _ = try std.Thread.spawn(.{}, ipcServerLoop, .{ server_ptr, queue });
-    return path;
+    const thread = try std.Thread.spawn(.{}, ipcServerLoop, .{ server_ptr, queue });
+    thread.detach();
 }
 
 fn openIpcServer(path: []const u8) !std.Io.net.Server {
@@ -395,10 +400,23 @@ fn openIpcServer(path: []const u8) !std.Io.net.Server {
 fn ipcServerLoop(server: *std.Io.net.Server, queue: *UpdateQueue) void {
     while (true) {
         const stream = server.accept(io_compat.globalIo()) catch continue;
-        handleIpcConnection(stream, queue);
-        stream.close(io_compat.globalIo());
+        // a thread per connection: an idle or half-sent client blocks only itself
+        const thread = std.Thread.spawn(.{}, serveIpcConnection, .{ stream, queue }) catch {
+            stream.close(io_compat.globalIo());
+            continue;
+        };
+        thread.detach();
     }
 }
+
+fn serveIpcConnection(stream: std.Io.net.Stream, queue: *UpdateQueue) void {
+    handleIpcConnection(stream, queue);
+    stream.close(io_compat.globalIo());
+}
+
+/// keeps messages from different connections in arrival order; held only while a
+/// complete payload is enqueued, never while reading
+var ingest_mutex: std.Io.Mutex = .init;
 
 fn handleIpcConnection(stream: std.Io.net.Stream, queue: *UpdateQueue) void {
     var buf: [4096]u8 = undefined;
@@ -422,6 +440,8 @@ fn handleIpcConnection(stream: std.Io.net.Stream, queue: *UpdateQueue) void {
 
         io_reader.readSliceAll(payload) catch return;
 
+        ingest_mutex.lockUncancelable(io_compat.globalIo());
+        defer ingest_mutex.unlock(io_compat.globalIo());
         handleIpcPayload(queue, payload);
     }
 }
@@ -446,6 +466,7 @@ fn readLineAlloc(reader: *std.Io.Reader, allocator: std.mem.Allocator, max_len: 
 }
 
 pub fn handleIpcPayload(queue: *UpdateQueue, payload: []const u8) void {
+    ipc.checkDepth(payload) catch return;
     const parsed = std.json.parseFromSlice(ipc.Incoming, std.heap.c_allocator, payload, .{ .ignore_unknown_fields = true }) catch return;
     defer parsed.deinit();
 
@@ -909,4 +930,66 @@ test "drain merges meta: last loading wins, scopes persist" {
     try std.testing.expect(!meta.loading);
     try std.testing.expectEqualStrings("tab", meta.scopes.?[0].kind);
     try h.expectLabels(&.{"a"});
+}
+
+fn drainCount(queue: *UpdateQueue) usize {
+    const drained = queue.drain();
+    defer queue.allocator.free(drained);
+    defer for (drained) |update| if (update.line) |line| queue.allocator.free(line);
+    var items: usize = 0;
+    for (drained) |update| {
+        if (update.kind == .set and update.line != null) items += 1;
+    }
+    return items;
+}
+
+test "too deeply nested item is dropped, a shallow one is queued" {
+    const allocator = std.testing.allocator;
+    var queue = UpdateQueue.init(allocator);
+    defer {
+        queue.reset();
+        queue.items.deinit(allocator);
+    }
+    handleIpcPayload(&queue, "{\"cmd\":\"set\",\"items\":[{\"label\":\"a\",\"x\":" ++ comptime ipc.nested(256) ++ "}]}");
+    try std.testing.expectEqual(@as(usize, 0), queue.items.items.len);
+
+    handleIpcPayload(&queue, "{\"cmd\":\"set\",\"items\":[{\"label\":\"a\",\"x\":" ++ comptime ipc.nested(60) ++ "}]}");
+    try std.testing.expectEqual(@as(usize, 1), drainCount(&queue));
+}
+
+test "an idle client does not block another, and an early frame survives startup" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const scratch = try test_env.Scratch.init(arena.allocator(), "ipcidle");
+    defer scratch.deinit();
+    const path = try scratch.path("/z.sock");
+
+    // leaked on purpose: detached server threads keep using it
+    const queue = try std.heap.c_allocator.create(UpdateQueue);
+    queue.* = UpdateQueue.init(std.heap.c_allocator);
+    try serveIpcAt(queue, path);
+
+    const address = try std.Io.net.UnixAddress.init(path);
+    const idle = try address.connect(io_compat.globalIo());
+    defer idle.close(io_compat.globalIo());
+    var idle_buf: [64]u8 = undefined;
+    var idle_writer = idle.writer(io_compat.globalIo(), &idle_buf);
+    try idle_writer.interface.writeAll("100\n{\"cmd\"");
+    try idle_writer.interface.flush();
+
+    const busy = try address.connect(io_compat.globalIo());
+    defer busy.close(io_compat.globalIo());
+    var busy_buf: [256]u8 = undefined;
+    var busy_writer = busy.writer(io_compat.globalIo(), &busy_buf);
+    const body = "{\"cmd\":\"set\",\"items\":[{\"label\":\"b\"}]}";
+    try busy_writer.interface.print("{d}\n{s}", .{ body.len, body });
+    try busy_writer.interface.flush();
+
+    var seen: usize = 0;
+    var tries: usize = 0;
+    while (seen == 0 and tries < 200) : (tries += 1) {
+        seen += drainCount(queue);
+        if (seen == 0) _ = std.c.nanosleep(&.{ .sec = 0, .nsec = 10 * std.time.ns_per_ms }, null);
+    }
+    try std.testing.expectEqual(@as(usize, 1), seen);
 }

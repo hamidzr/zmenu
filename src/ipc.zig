@@ -78,8 +78,42 @@ pub fn parseCommand(cmd: []const u8) ?Command {
     return null;
 }
 
+/// Deepest `{`/`[` nesting a message may have, envelope included (so an item gets
+/// two fewer). std.json's Stringify panics past 256 and the parser has no limit.
+pub const max_depth: usize = 64;
+
+/// Rejects a payload nested deeper than `max_depth` with one allocation-free,
+/// non-recursive pass; run it before any JSON parse or re-serialize.
+pub fn checkDepth(payload: []const u8) error{TooDeep}!void {
+    var depth: usize = 0;
+    var in_string = false;
+    var escaped = false;
+    for (payload) |byte| {
+        if (in_string) {
+            if (escaped) {
+                escaped = false;
+            } else if (byte == '\\') {
+                escaped = true;
+            } else if (byte == '"') {
+                in_string = false;
+            }
+            continue;
+        }
+        switch (byte) {
+            '"' => in_string = true,
+            '{', '[' => {
+                depth += 1;
+                if (depth > max_depth) return error.TooDeep;
+            },
+            '}', ']' => depth -|= 1,
+            else => {},
+        }
+    }
+}
+
 /// Checks a raw message the way the server reads it: a JSON object with a known `cmd`.
 pub fn validateRaw(allocator: std.mem.Allocator, payload: []const u8) !void {
+    try checkDepth(payload);
     const parsed = try std.json.parseFromSlice(Incoming, allocator, payload, .{ .ignore_unknown_fields = true });
     defer parsed.deinit();
     if (parseCommand(parsed.value.cmd) == null) return error.UnknownCommand;
@@ -305,4 +339,35 @@ test "raw messages need a known command" {
     try std.testing.expectError(error.UnknownCommand, validateRaw(allocator, "{\"cmd\":\"clear\"}"));
     try std.testing.expectError(error.MissingField, validateRaw(allocator, "{\"items\":[]}"));
     try std.testing.expectError(error.SyntaxError, validateRaw(allocator, "not json"));
+}
+
+pub fn opens(comptime n: usize) []const u8 {
+    const buf: [n]u8 = comptime @splat('[');
+    return &buf;
+}
+
+/// n opening then n closing brackets
+pub fn nested(comptime n: usize) []const u8 {
+    const buf: [2 * n]u8 = comptime blk: {
+        var out: [2 * n]u8 = undefined;
+        @memset(out[0..n], '[');
+        @memset(out[n..], ']');
+        break :blk out;
+    };
+    return &buf;
+}
+
+test "checkDepth allows 64 levels and rejects 65" {
+    try checkDepth(comptime nested(64));
+    try std.testing.expectError(error.TooDeep, checkDepth(comptime nested(65)));
+}
+
+test "checkDepth ignores brackets inside strings and escaped quotes" {
+    try checkDepth("{\"a\":\"" ++ comptime opens(100) ++ "\"}");
+    try checkDepth("{\"a\":\"\\\"" ++ comptime opens(100) ++ "\"}");
+}
+
+test "validateRaw rejects a deeply nested item" {
+    const payload = "{\"cmd\":\"set\",\"items\":[{\"label\":\"a\",\"x\":" ++ comptime nested(256) ++ "}]}";
+    try std.testing.expectError(error.TooDeep, validateRaw(std.testing.allocator, payload));
 }

@@ -119,7 +119,7 @@ Shown when any listed row has `action` or `actions`.
 
 ## Size limits
 
-Messages larger than 1MB are ignored.
+Messages larger than 1MB are ignored. Messages nested deeper than 64 levels (envelope included) are ignored, and `zmenuctl --json` rejects them.
 
 ## Examples
 
