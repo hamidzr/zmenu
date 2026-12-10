@@ -158,8 +158,11 @@ fn parseUpdateItem(allocator: std.mem.Allocator, update: ItemUpdate) ?menu.MenuI
     };
 }
 
-/// Applies drained queue entries to `model`. Items are allocated from
-/// `allocator`, meta from `meta_arena`; every line is freed with `queue_allocator`.
+/// Applies drained queue entries to `model`. Item contents are allocated from
+/// `allocator` (an arena in the GUI, which never frees), meta from `meta_arena`;
+/// the model's own arrays and the run list use `model.allocator`, which must be
+/// a freeing allocator or every streamed append leaks a copy of them. Every line
+/// is freed with `queue_allocator`.
 pub fn applyDrained(
     model: *menu.Model,
     allocator: std.mem.Allocator,
@@ -196,7 +199,7 @@ pub fn applyDrained(
 
     // one run per message, applied in queue order; consecutive appends share a run
     var run = std.ArrayList(menu.MenuItem).empty;
-    defer run.deinit(allocator);
+    defer run.deinit(model.allocator);
     var run_kind: ?UpdateKind = null;
     var run_batch: u64 = 0;
     for (drained[first..]) |update| {
@@ -206,20 +209,21 @@ pub fn applyDrained(
         }
         const same_run = run_kind == update.kind and (update.kind == .append or run_batch == update.batch);
         if (!same_run) {
-            if (run_kind) |kind| try applyRun(model, allocator, kind, run.items);
+            if (run_kind) |kind| try applyRun(model, kind, run.items);
             run.clearRetainingCapacity();
             run_kind = update.kind;
             run_batch = update.batch;
             result.items_changed = true;
         }
         const item = parseUpdateItem(allocator, update) orelse continue;
-        try run.append(allocator, item);
+        try run.append(model.allocator, item);
     }
-    if (run_kind) |kind| try applyRun(model, allocator, kind, run.items);
+    if (run_kind) |kind| try applyRun(model, kind, run.items);
     return result;
 }
 
-fn applyRun(model: *menu.Model, allocator: std.mem.Allocator, kind: UpdateKind, items: []const menu.MenuItem) !void {
+fn applyRun(model: *menu.Model, kind: UpdateKind, items: []const menu.MenuItem) !void {
+    const allocator = model.allocator;
     switch (kind) {
         .set => try model.setItems(allocator, items),
         .prepend => try model.prependItems(allocator, items),
@@ -992,4 +996,47 @@ test "an idle client does not block another, and an early frame survives startup
         if (seen == 0) _ = std.c.nanosleep(&.{ .sec = 0, .nsec = 10 * std.time.ns_per_ms }, null);
     }
     try std.testing.expectEqual(@as(usize, 1), seen);
+}
+
+const trickle_rounds = 1000;
+
+/// FailingAllocator doubles as a byte counter: the arena side stands for the GUI
+/// arena (never frees), the model side for the freeing allocator
+fn trickleModelAndArena(prepend: bool) !void {
+    var arena_counter = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var model_counter = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var arena = std.heap.ArenaAllocator.init(arena_counter.allocator());
+    defer arena.deinit();
+    const contents = arena.allocator();
+
+    var queue = UpdateQueue.init(std.testing.allocator);
+    defer {
+        queue.reset();
+        queue.items.deinit(std.testing.allocator);
+    }
+    const start = try model_counter.allocator().alloc(menu.MenuItem, 0);
+    var model = try menu.Model.init(model_counter.allocator(), start, false);
+    defer model.deinit(model_counter.allocator());
+
+    var round: usize = 0;
+    while (round < trickle_rounds) : (round += 1) {
+        var line_buf: [32]u8 = undefined;
+        const line = try std.fmt.bufPrint(&line_buf, "line {d}", .{round});
+        queue.pushOwned(if (prepend) .prepend else .append, .stdin, try std.testing.allocator.dupe(u8, line), 0);
+        const drained = queue.drain();
+        defer std.testing.allocator.free(drained);
+        _ = try applyDrained(&model, contents, std.testing.allocator, contents, drained);
+    }
+    try std.testing.expectEqual(@as(usize, trickle_rounds), model.items.len);
+    // item contents are linear; the model's arrays are live-linear, not a copy per drain
+    try std.testing.expect(arena_counter.allocated_bytes < trickle_rounds * 2048);
+    try std.testing.expect(model_counter.allocated_bytes - model_counter.freed_bytes < trickle_rounds * 2048);
+}
+
+test "trickled appends keep memory linear" {
+    try trickleModelAndArena(false);
+}
+
+test "trickled prepends keep memory linear" {
+    try trickleModelAndArena(true);
 }

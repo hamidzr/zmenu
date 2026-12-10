@@ -450,7 +450,8 @@ pub fn drainUpdates() void {
     const updates_slice = queue.drain();
     if (updates_slice.len == 0) return;
 
-    var meta_arena = std.heap.ArenaAllocator.init(app_state.allocator);
+    // freeing backing: a child of the GUI arena would never return it
+    var meta_arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
     defer meta_arena.deinit();
     const drained = updates.applyDrained(
         &app_state.model,

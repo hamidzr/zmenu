@@ -484,8 +484,12 @@ pub fn run(cli_config: appconfig.Config) !void {
 
     time_compat.startupStage("ui_built");
 
+    // the model's arrays grow with every streamed drain, so they live on an
+    // allocator that frees; item contents stay in the arena
+    const model_allocator = std.heap.c_allocator;
+    const model_items = try model_allocator.dupe(menu.MenuItem, items);
     var app_state = state.AppState{
-        .model = try menu.Model.init(allocator, items, config.unique),
+        .model = try menu.Model.init(model_allocator, model_items, config.unique),
         .window = window,
         .content_view = content_view,
         .table_view = table_view,
@@ -522,7 +526,7 @@ pub fn run(cli_config: appconfig.Config) !void {
         .hovered_row = null,
         .list_width = list_width,
     };
-    defer app_state.model.deinit(allocator);
+    defer app_state.model.deinit(model_allocator);
     state.g_state = &app_state;
     time_compat.startupStage("model_ready");
 
