@@ -404,36 +404,49 @@ fn openIpcServer(path: []const u8) !std.Io.net.Server {
 fn ipcServerLoop(server: *std.Io.net.Server, queue: *UpdateQueue) void {
     while (true) {
         const stream = server.accept(io_compat.globalIo()) catch continue;
-        // a thread per connection: an idle or half-sent client blocks only itself
-        const thread = std.Thread.spawn(.{}, serveIpcConnection, .{ stream, queue }) catch {
-            stream.close(io_compat.globalIo());
-            continue;
-        };
-        thread.detach();
+        // one connection at a time keeps messages in connect order (clients open one
+        // per message); a read timeout bounds how long an idle or half-sent
+        // client can hold up the ones behind it
+        handleIpcConnection(stream, queue);
+        stream.close(io_compat.globalIo());
     }
 }
 
-fn serveIpcConnection(stream: std.Io.net.Stream, queue: *UpdateQueue) void {
-    handleIpcConnection(stream, queue);
-    stream.close(io_compat.globalIo());
+/// how long a client may stay silent mid-connection before it is dropped
+const ipc_read_timeout_ms: i32 = 1000;
+
+/// Reads exactly `out.len` bytes from `fd`, giving up (false) at EOF, on an
+/// error, or when the peer is silent for the timeout. poll is used because
+/// std's reader treats a socket timeout (EAGAIN) as a bug.
+fn readExactTimed(fd: std.posix.fd_t, out: []u8) bool {
+    var got: usize = 0;
+    while (got < out.len) {
+        var fds = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
+        const ready = std.posix.poll(&fds, ipc_read_timeout_ms) catch return false;
+        if (ready == 0) return false;
+        const n = std.posix.read(fd, out[got..]) catch return false;
+        if (n == 0) return false;
+        got += n;
+    }
+    return true;
 }
 
-/// keeps messages from different connections in arrival order; held only while a
-/// complete payload is enqueued, never while reading
-var ingest_mutex: std.Io.Mutex = .init;
-
 fn handleIpcConnection(stream: std.Io.net.Stream, queue: *UpdateQueue) void {
-    var buf: [4096]u8 = undefined;
-    var reader = stream.reader(io_compat.globalIo(), &buf);
-    const io_reader = &reader.interface;
-
+    const fd = stream.socket.handle;
     while (true) {
-        const line_opt = readLineAlloc(io_reader, std.heap.c_allocator, 64) catch return;
-        if (line_opt == null) return;
-        const line = line_opt.?;
-        defer std.heap.c_allocator.free(line);
+        // length line, at most 64 bytes
+        var line: [64]u8 = undefined;
+        var line_len: usize = 0;
+        while (line_len < line.len) {
+            var byte: [1]u8 = undefined;
+            if (!readExactTimed(fd, &byte)) return;
+            if (byte[0] == '\n') break;
+            if (byte[0] == '\r') continue;
+            line[line_len] = byte[0];
+            line_len += 1;
+        }
 
-        const trimmed = std.mem.trim(u8, line, " \t\r");
+        const trimmed = std.mem.trim(u8, line[0..line_len], " \t\r");
         if (trimmed.len == 0) continue;
 
         const payload_len = std.fmt.parseInt(usize, trimmed, 10) catch continue;
@@ -442,31 +455,10 @@ fn handleIpcConnection(stream: std.Io.net.Stream, queue: *UpdateQueue) void {
         const payload = std.heap.c_allocator.alloc(u8, payload_len) catch return;
         defer std.heap.c_allocator.free(payload);
 
-        io_reader.readSliceAll(payload) catch return;
+        if (!readExactTimed(fd, payload)) return;
 
-        ingest_mutex.lockUncancelable(io_compat.globalIo());
-        defer ingest_mutex.unlock(io_compat.globalIo());
         handleIpcPayload(queue, payload);
     }
-}
-
-fn readLineAlloc(reader: *std.Io.Reader, allocator: std.mem.Allocator, max_len: usize) !?[]u8 {
-    var buffer = std.ArrayList(u8).empty;
-    errdefer buffer.deinit(allocator);
-
-    while (buffer.items.len < max_len) {
-        var byte: [1]u8 = undefined;
-        const n = reader.readSliceShort(&byte) catch return null;
-        if (n == 0) {
-            if (buffer.items.len == 0) return null;
-            break;
-        }
-        if (byte[0] == '\n') break;
-        if (byte[0] == '\r') continue;
-        try buffer.append(allocator, byte[0]);
-    }
-
-    return try buffer.toOwnedSlice(allocator);
 }
 
 pub fn handleIpcPayload(queue: *UpdateQueue, payload: []const u8) void {
@@ -961,7 +953,7 @@ test "too deeply nested item is dropped, a shallow one is queued" {
     try std.testing.expectEqual(@as(usize, 1), drainCount(&queue));
 }
 
-test "an idle client does not block another, and an early frame survives startup" {
+test "an idle client delays another by at most the read timeout, and an early frame survives startup" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const scratch = try test_env.Scratch.init(arena.allocator(), "ipcidle");
