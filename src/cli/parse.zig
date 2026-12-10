@@ -27,6 +27,7 @@ pub fn describe(err: anyerror) ?[]const u8 {
         error.InvalidBool => "expected true or false (also yes/no, on/off, 1/0)",
         error.InvalidColor => "expected a hex color like #RRGGBB or #RRGGBBAA, or none",
         error.InvalidCharacter, error.Overflow => "expected a number",
+        error.SizeOutOfRange => "expected a size from 0 to 100000",
         error.InvalidSearchMethod => "expected direct, fuzzy, fuzzy1, fuzzy3 or default",
         error.InvalidNumericSelectionMode => "expected off, on or auto",
         error.InvalidMenuId => "menu id allows letters, digits, '-', '_' and '.', up to 64 chars, not starting with '.'",
@@ -134,6 +135,26 @@ pub fn parseNumber(value: []const u8) !f64 {
     const number = try std.fmt.parseFloat(f64, value);
     if (!std.math.isFinite(number)) return error.InvalidCharacter;
     return number;
+}
+
+/// upper bound for any size setting; far above real screens, far below integer overflow
+pub const max_size: f64 = 100_000;
+
+/// a size setting: a finite number from 0 to `max_size`
+pub fn parseSize(value: []const u8) !f64 {
+    const number = try parseNumber(value);
+    if (number < 0 or number > max_size) return error.SizeOutOfRange;
+    return number;
+}
+
+test "sizes reject negative and huge values" {
+    for ([_][]const u8{ "-1", "-1e300", "1e21", "100001" }) |value| {
+        try std.testing.expectError(error.SizeOutOfRange, parseSize(value));
+    }
+    for ([_][]const u8{ "0", "14", "12.5", "100000" }) |value| _ = try parseSize(value);
+    try std.testing.expectEqual(@as(f64, -5), try parseNumber("-5"));
+    try std.testing.expectEqualStrings("expected a size from 0 to 100000", describe(error.SizeOutOfRange).?);
+    try std.testing.expectError(error.InvalidCharacter, parseSize("nan"));
 }
 
 test "search method names match case-insensitively" {

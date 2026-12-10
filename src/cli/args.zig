@@ -147,39 +147,39 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             continue;
         }
         if (std.mem.eql(u8, arg, "--min-width")) {
-            config.window_width = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.window_width = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--min-height")) {
-            config.window_height = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.window_height = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--max-width")) {
-            config.max_width = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.max_width = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--max-height")) {
-            config.max_height = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.max_height = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--row-height")) {
-            config.row_height = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.row_height = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--field-height")) {
-            config.field_height = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.field_height = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--padding")) {
-            config.padding = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.padding = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--numeric-column-width")) {
-            config.numeric_column_width = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.numeric_column_width = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--icon-column-width")) {
-            config.icon_column_width = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.icon_column_width = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--alternate-rows")) {
@@ -187,7 +187,7 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             continue;
         }
         if (std.mem.eql(u8, arg, "--corner-radius")) {
-            config.corner_radius = try parse.parseNumber(try nextValue(args, &i, diag));
+            config.corner_radius = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
         if (std.mem.eql(u8, arg, "--no-vibrancy")) {
@@ -309,6 +309,18 @@ test "bad flag values name the flag and the value" {
     try std.testing.expectError(error.InvalidColor, applyArgs(arena.allocator(), &.{ "zmenu", "--text-color", "#abc" }, &config, &diag));
     try std.testing.expectEqualStrings("--text-color", diag.source);
     try std.testing.expectEqualStrings("#abc", diag.value.?);
+}
+
+test "negative and huge sizes are rejected with the flag named" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try std.testing.expectError(error.SizeOutOfRange, applyArgs(arena.allocator(), &.{ "zmenu", "--padding", "-1e300" }, &config, &diag));
+    try std.testing.expectEqualStrings("--padding", diag.source);
+    try std.testing.expectEqualStrings("-1e300", diag.value.?);
+    try std.testing.expectError(error.SizeOutOfRange, applyArgs(arena.allocator(), &.{ "zmenu", "--min-height", "1e21" }, &config, &diag));
+    try std.testing.expectError(error.SizeOutOfRange, applyArgs(arena.allocator(), &.{ "zmenu", "--field-height", "-1e300" }, &config, &diag));
 }
 
 test "unknown flags are collected, not fatal, and do not eat values" {

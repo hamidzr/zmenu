@@ -22,7 +22,7 @@ pub const Metrics = struct {
         const row = @max(row_height, 1.0);
         const list_height = max_window_height - field_height - padding * 3.0;
         const whole_rows = @floor(list_height / row);
-        const max_rows: usize = if (whole_rows >= 1.0) @intFromFloat(whole_rows) else 1;
+        const max_rows: usize = if (whole_rows >= 1.0) @intFromFloat(@min(whole_rows, 1_000_000.0)) else 1;
         return .{
             .field_height = field_height,
             .padding = padding,
@@ -161,6 +161,11 @@ test "the footer bar replaces the bottom padding" {
     const top_gap_plain = metrics.windowHeightFor(3, false) - (metrics.listY(false) + metrics.listHeight(3));
     const top_gap_footer = metrics.windowHeightFor(3, true) - (metrics.listY(true) + metrics.listHeight(3));
     try std.testing.expectEqual(top_gap_plain, top_gap_footer);
+}
+
+test "metrics init cannot overflow on absurd sizes" {
+    try std.testing.expectEqual(@as(usize, 1_000_000), Metrics.init(1e300, -1e300, -1e300, 0).max_rows);
+    try std.testing.expectEqual(@as(usize, 1), Metrics.init(-1e300, 0, 0, 0).max_rows);
 }
 
 test "rows clamp between one and max_rows" {

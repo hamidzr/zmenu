@@ -36,37 +36,37 @@ pub fn applyEnv(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *
     }
 
     if (try envValue(allocator, diag, "GMENU_MIN_WIDTH")) |value| {
-        config.window_width = try parse.parseNumber(value);
+        config.window_width = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_MIN_HEIGHT")) |value| {
-        config.window_height = try parse.parseNumber(value);
+        config.window_height = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_MAX_WIDTH")) |value| {
-        config.max_width = try parse.parseNumber(value);
+        config.max_width = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_MAX_HEIGHT")) |value| {
-        config.max_height = try parse.parseNumber(value);
+        config.max_height = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_ROW_HEIGHT")) |value| {
-        config.row_height = try parse.parseNumber(value);
+        config.row_height = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_FIELD_HEIGHT")) |value| {
-        config.field_height = try parse.parseNumber(value);
+        config.field_height = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_PADDING")) |value| {
-        config.padding = try parse.parseNumber(value);
+        config.padding = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_NUMERIC_COLUMN_WIDTH")) |value| {
-        config.numeric_column_width = try parse.parseNumber(value);
+        config.numeric_column_width = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_ICON_COLUMN_WIDTH")) |value| {
-        config.icon_column_width = try parse.parseNumber(value);
+        config.icon_column_width = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_ALTERNATE_ROWS")) |value| {
         config.alternate_rows = try parse.parseBool(value);
     }
     if (try envValue(allocator, diag, "GMENU_CORNER_RADIUS")) |value| {
-        config.corner_radius = try parse.parseNumber(value);
+        config.corner_radius = try parse.parseSize(value);
     }
     if (try envValue(allocator, diag, "GMENU_VIBRANCY")) |value| {
         config.vibrancy = try parse.parseBool(value);
@@ -146,4 +146,22 @@ test "a bad env value names the variable and value" {
     try std.testing.expectError(error.InvalidBool, applyEnv(allocator, &config, &diag));
     try std.testing.expectEqualStrings("GMENU_TERMINAL_MODE", diag.source);
     try std.testing.expectEqualStrings("maybe", diag.value.?);
+}
+
+test "negative and huge env sizes name the variable" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const guard = try test_env.Guard.init(allocator, &.{ "GMENU_TITLE", "GMENU_MENU_ID", "GMENU_PADDING", "GMENU_MAX_HEIGHT" });
+    defer guard.restore();
+    test_env.set("GMENU_TITLE", "Menu");
+    test_env.unset("GMENU_MENU_ID");
+    test_env.unset("GMENU_MAX_HEIGHT");
+    test_env.set("GMENU_PADDING", "-1e300");
+
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try std.testing.expectError(error.SizeOutOfRange, applyEnv(allocator, &config, &diag));
+    try std.testing.expectEqualStrings("GMENU_PADDING", diag.source);
+    try std.testing.expectEqualStrings("-1e300", diag.value.?);
 }

@@ -276,39 +276,39 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
         return;
     }
     if (eqKey(key, "min_width")) {
-        config.window_width = try parse.parseNumber(value);
+        config.window_width = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "min_height")) {
-        config.window_height = try parse.parseNumber(value);
+        config.window_height = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "max_width")) {
-        config.max_width = try parse.parseNumber(value);
+        config.max_width = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "max_height")) {
-        config.max_height = try parse.parseNumber(value);
+        config.max_height = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "row_height")) {
-        config.row_height = try parse.parseNumber(value);
+        config.row_height = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "field_height")) {
-        config.field_height = try parse.parseNumber(value);
+        config.field_height = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "padding")) {
-        config.padding = try parse.parseNumber(value);
+        config.padding = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "numeric_column_width")) {
-        config.numeric_column_width = try parse.parseNumber(value);
+        config.numeric_column_width = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "icon_column_width")) {
-        config.icon_column_width = try parse.parseNumber(value);
+        config.icon_column_width = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "alternate_rows")) {
@@ -316,7 +316,7 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
         return;
     }
     if (eqKey(key, "corner_radius")) {
-        config.corner_radius = try parse.parseNumber(value);
+        config.corner_radius = try parse.parseSize(value);
         return;
     }
     if (eqKey(key, "vibrancy")) {
@@ -469,6 +469,18 @@ test "bad config values name the key, value and line" {
     try std.testing.expectError(error.InvalidConfigKey, applyConfigContents(arena.allocator(), &config, &diag, "\nrowheight: 1"));
     try std.testing.expectEqualStrings("rowheight", diag.source);
     try std.testing.expectEqual(@as(usize, 2), diag.line);
+}
+
+test "negative and huge sizes in config name the key and line" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try std.testing.expectError(error.SizeOutOfRange, applyConfigContents(arena.allocator(), &config, &diag, "title: x\npadding: -1e300"));
+    try std.testing.expectEqualStrings("padding", diag.source);
+    try std.testing.expectEqual(@as(usize, 2), diag.line);
+    try std.testing.expectError(error.SizeOutOfRange, applyConfigContents(arena.allocator(), &config, &diag, "maxHeight: 1e21"));
+    try std.testing.expectEqualStrings("maxHeight", diag.source);
 }
 
 const test_env = @import("../test_env.zig");
