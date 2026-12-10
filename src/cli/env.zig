@@ -164,4 +164,9 @@ test "negative and huge env sizes name the variable" {
     try std.testing.expectError(error.SizeOutOfRange, applyEnv(allocator, &config, &diag));
     try std.testing.expectEqualStrings("GMENU_PADDING", diag.source);
     try std.testing.expectEqualStrings("-1e300", diag.value.?);
+
+    test_env.unset("GMENU_PADDING");
+    test_env.set("GMENU_MAX_HEIGHT", "1e21");
+    try std.testing.expectError(error.SizeOutOfRange, applyEnv(allocator, &config, &diag));
+    try std.testing.expectEqualStrings("GMENU_MAX_HEIGHT", diag.source);
 }

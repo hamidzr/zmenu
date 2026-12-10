@@ -516,7 +516,7 @@ test "equal labels keep input order for every method" {
 }
 
 test "levenshtein fallback adds no duplicate indexes" {
-    const labels = [_][]const u8{ "item one", "itme two", "item three", "item four" };
+    const labels = [_][]const u8{ "item", "itme", "plain", "item" };
     var matches = std.ArrayList(Match).empty;
     var out = std.ArrayList(usize).empty;
     defer matches.deinit(std.testing.allocator);
@@ -524,6 +524,8 @@ test "levenshtein fallback adds no duplicate indexes" {
     try matches.ensureTotalCapacity(std.testing.allocator, labels.len);
     try out.ensureTotalCapacity(std.testing.allocator, labels.len);
     filterIndices(&labels, "itme", .{}, &matches, &out);
-    try std.testing.expect(out.items.len >= 1);
+    // index 1 is the primary hit, 0 and 3 only match through the fallback
+    try std.testing.expectEqual(@as(usize, 3), out.items.len);
+    try std.testing.expectEqual(@as(usize, 1), out.items[0]);
     for (out.items, 0..) |a, i| for (out.items[i + 1 ..]) |b| try std.testing.expect(a != b);
 }
