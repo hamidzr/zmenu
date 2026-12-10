@@ -74,6 +74,18 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_search_tests.step);
+    const search_bench = b.addExecutable(.{
+        .name = "search-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/search_bench.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }),
+    });
+    const bench_step = b.step("search-bench", "Time 200k-item filters (use -Doptimize=ReleaseFast)");
+    bench_step.dependOn(&b.addRunArtifact(search_bench).step);
+
     const update_tests = b.addTest(.{
         .name = "updates",
         .root_module = b.createModule(.{

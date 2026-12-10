@@ -20,9 +20,12 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matc
     defer std.heap.page_allocator.free(row_buffer);
 
     const ignore_case = !util.hasUpperAscii(query);
+    // fallbacks appended below have index < idx (labels ascend), so only the
+    // primary matches can equal idx; scanning just those keeps this linear
+    const primary = matches.items.len;
     for (labels, 0..) |label, idx| {
         var already_matched = false;
-        for (matches.items) |match| {
+        for (matches.items[0..primary]) |match| {
             if (match.index == idx) {
                 already_matched = true;
                 break;

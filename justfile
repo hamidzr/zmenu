@@ -61,6 +61,10 @@ bench:
 render-bench:
 	scripts/render_bench.sh
 
+# time 200k-item search filters against a 250 ms budget
+search-bench:
+	zig build search-bench -Doptimize=ReleaseFast
+
 # measure external launch timing and real early keyboard delivery
 startup-bench:
 	scripts/startup_bench.sh

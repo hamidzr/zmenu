@@ -10,6 +10,8 @@ test {
     _ = rank;
     _ = fold;
     _ = highlight;
+    _ = fuzzy;
+    _ = levenshtein;
 }
 
 pub const SearchMethod = types.SearchMethod;
@@ -52,10 +54,10 @@ fn matchTexts(texts: []const []const u8, query: []const u8, trimmed: []const u8,
 
     if (opts.levenshtein_fallback and matches.items.len < 3) {
         levenshtein.appendFallbackMatches(texts, trimmed, matches);
-        std.sort.insertion(Match, matches.items, {}, fuzzy.scoreDescIndexAsc);
+        std.mem.sort(Match, matches.items, {}, fuzzy.scoreDescIndexAsc);
     }
     if (opts.preserve_order) {
-        std.sort.insertion(Match, matches.items, {}, fuzzy.indexAsc);
+        std.mem.sort(Match, matches.items, {}, fuzzy.indexAsc);
     }
 }
 
@@ -87,9 +89,9 @@ pub fn filterDocs(
                 if (opts.levenshtein_fallback and matches.items.len < 3) {
                     fillView(view, docs, candidates, .label);
                     levenshtein.appendFallbackMatches(view.items, trimmed, matches);
-                    std.sort.insertion(Match, matches.items, {}, fuzzy.scoreDescIndexAsc);
+                    std.mem.sort(Match, matches.items, {}, fuzzy.scoreDescIndexAsc);
                 }
-                if (opts.preserve_order) std.sort.insertion(Match, matches.items, {}, fuzzy.indexAsc);
+                if (opts.preserve_order) std.mem.sort(Match, matches.items, {}, fuzzy.indexAsc);
             },
             else => {
                 fillView(view, docs, candidates, .haystack);
@@ -460,4 +462,68 @@ test "non-default methods match the haystack" {
         try std.testing.expectEqualSlices(usize, &.{0}, run.filter(&docs, &.{ 0, 1, 2 }, "safari", opts));
         try std.testing.expectEqualSlices(usize, &.{1}, run.filter(&docs, &.{ 0, 1, 2 }, "memo", opts));
     }
+}
+
+fn shuffledMatches(allocator: std.mem.Allocator, n: usize) ![]Match {
+    var prng = std.Random.DefaultPrng.init(42);
+    const random = prng.random();
+    const items = try allocator.alloc(Match, n);
+    for (items, 0..) |*item, i| item.* = .{ .index = i, .score = random.intRangeAtMost(i32, 0, 2) };
+    random.shuffle(Match, items);
+    return items;
+}
+
+test "mem.sort gives the same order as the old insertion sort" {
+    const a = try shuffledMatches(std.testing.allocator, 5000);
+    defer std.testing.allocator.free(a);
+    const b = try std.testing.allocator.dupe(Match, a);
+    defer std.testing.allocator.free(b);
+    std.sort.insertion(Match, a, {}, fuzzy.scoreDescIndexAsc);
+    std.mem.sort(Match, b, {}, fuzzy.scoreDescIndexAsc);
+    try std.testing.expectEqualSlices(Match, a, b);
+    std.sort.insertion(Match, a, {}, fuzzy.indexAsc);
+    std.mem.sort(Match, b, {}, fuzzy.indexAsc);
+    try std.testing.expectEqualSlices(Match, a, b);
+}
+
+test "equal labels keep input order for every method" {
+    var labels: [45][]const u8 = undefined;
+    for (&labels, 0..) |*l, i| l.* = if (i % 9 == 0) "app" else if (i % 3 == 0) "my app thing" else "application";
+    for ([_]SearchMethod{ .fuzzy, .fuzzy1, .fuzzy3 }) |method| {
+        for ([_]bool{ false, true }) |preserve| {
+            var matches = std.ArrayList(Match).empty;
+            var out = std.ArrayList(usize).empty;
+            defer matches.deinit(std.testing.allocator);
+            defer out.deinit(std.testing.allocator);
+            try matches.ensureTotalCapacity(std.testing.allocator, labels.len * 2);
+            try out.ensureTotalCapacity(std.testing.allocator, labels.len * 2);
+            filterIndices(&labels, "app", .{ .method = method, .preserve_order = preserve, .levenshtein_fallback = false }, &matches, &out);
+            var prev_score: i32 = std.math.maxInt(i32);
+            var prev_index: usize = 0;
+            for (matches.items, 0..) |m, n| {
+                if (preserve) {
+                    if (n > 0) try std.testing.expect(m.index > prev_index);
+                } else if (n > 0 and m.score == prev_score) {
+                    try std.testing.expect(m.index > prev_index);
+                } else if (n > 0) {
+                    try std.testing.expect(m.score < prev_score);
+                }
+                prev_score = m.score;
+                prev_index = m.index;
+            }
+        }
+    }
+}
+
+test "levenshtein fallback adds no duplicate indexes" {
+    const labels = [_][]const u8{ "item one", "itme two", "item three", "item four" };
+    var matches = std.ArrayList(Match).empty;
+    var out = std.ArrayList(usize).empty;
+    defer matches.deinit(std.testing.allocator);
+    defer out.deinit(std.testing.allocator);
+    try matches.ensureTotalCapacity(std.testing.allocator, labels.len);
+    try out.ensureTotalCapacity(std.testing.allocator, labels.len);
+    filterIndices(&labels, "itme", .{}, &matches, &out);
+    try std.testing.expect(out.items.len >= 1);
+    for (out.items, 0..) |a, i| for (out.items[i + 1 ..]) |b| try std.testing.expect(a != b);
 }

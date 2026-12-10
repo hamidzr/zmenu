@@ -115,11 +115,11 @@ pub fn fuzzyScoreSearch(
         }
     }
 
-    std.sort.insertion(types.Match, matches.items, {}, scoreDescIndexAsc);
+    std.mem.sort(types.Match, matches.items, {}, scoreDescIndexAsc);
     filterOutUnlikelyMatches(matches);
 
     if (preserve_order) {
-        std.sort.insertion(types.Match, matches.items, {}, indexAsc);
+        std.mem.sort(types.Match, matches.items, {}, indexAsc);
     }
 }
 
@@ -169,7 +169,8 @@ fn fuzzyContainsConsec(s: []const u8, query: []const u8, ignore_case: bool, min_
                 query_index += 1;
             }
         }
-        if (query_index == query.len) return true;
+        // query[min..] is not a subsequence of this suffix, so it is not of any shorter one
+        return query_index == query.len;
     }
 
     return false;
@@ -182,4 +183,12 @@ pub fn scoreDescIndexAsc(_: void, a: types.Match, b: types.Match) bool {
 
 pub fn indexAsc(_: void, a: types.Match, b: types.Match) bool {
     return a.index < b.index;
+}
+
+test "consecutive match gives up after the first prefix hit that fails" {
+    const long = "ab" ++ "ab" ++ "ab" ++ "ab" ++ "ab" ++ "ab" ++ "ab" ++ "ab" ++ "x";
+    try std.testing.expect(!fuzzyContainsConsec(long, "abz", true, 2));
+    try std.testing.expect(fuzzyContainsConsec(long, "abx", true, 2));
+    try std.testing.expect(fuzzyContainsConsec("xxabyyc", "abc", true, 2));
+    try std.testing.expect(!fuzzyContainsConsec("abab", "acb", true, 2));
 }
