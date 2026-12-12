@@ -147,16 +147,19 @@ pub const Rendered = struct {
 };
 
 pub fn render(buf: []u8, value: *const Hint) Rendered {
+    var out = Rendered{ .text = "" };
+    if (buf.len == 0) return out;
     // the last byte is kept for the terminator
     const room = buf[0 .. buf.len - 1];
     var len: usize = 0;
-    var out = Rendered{ .text = "" };
     for (value.items(), 0..) |segment, index| {
         if (index > 0) len = append(room, len, hint_separator);
         const keys = segment.keys();
-        out.key_spans[out.span_count] = .{ .location = highlight.utf16Len(room[0..len]), .length = highlight.utf16Len(keys) };
-        out.span_count += 1;
+        // the span covers only the keys that fit, so it stays inside the text
+        const keys_start = len;
         len = append(room, len, keys);
+        out.key_spans[out.span_count] = .{ .location = highlight.utf16Len(room[0..keys_start]), .length = highlight.utf16Len(room[keys_start..len]) };
+        out.span_count += 1;
         len = append(room, len, " ");
         len = append(room, len, segment.label);
     }
@@ -267,6 +270,36 @@ test "render cuts at the buffer end on a character boundary" {
     const rendered = render(&buf, &built);
     try std.testing.expect(std.unicode.utf8ValidateSlice(rendered.text));
     try std.testing.expect(rendered.text.len <= buf.len);
+}
+
+test "key spans stay inside the text when the buffer truncates" {
+    const built = hint(.{ .action = "Switch", .actions = &test_actions });
+    for ([_]usize{ 1, 8, 16, 24, 33, 48 }) |size| {
+        var buf: [64]u8 = undefined;
+        const rendered = render(buf[0..size], &built);
+        try std.testing.expect(std.unicode.utf8ValidateSlice(rendered.text));
+        const total = highlight.utf16Len(rendered.text);
+        for (rendered.key_spans[0..rendered.span_count]) |span| {
+            try std.testing.expect(span.location + span.length <= total);
+        }
+    }
+    // a label longer than the caller's buffer cannot push later spans out either
+    var long: [600]u8 = undefined;
+    @memset(&long, 'x');
+    const long_built = hint(.{ .action = &long, .actions = &test_actions });
+    var big: [512]u8 = undefined;
+    const rendered = render(&big, &long_built);
+    const total = highlight.utf16Len(rendered.text);
+    for (rendered.key_spans[0..rendered.span_count]) |span| {
+        try std.testing.expect(span.location + span.length <= total);
+    }
+}
+
+test "render into an empty buffer is empty, not a panic" {
+    var empty: [0]u8 = undefined;
+    const rendered = render(&empty, &panelHint());
+    try std.testing.expectEqualStrings("", rendered.text);
+    try std.testing.expectEqual(@as(usize, 0), rendered.span_count);
 }
 
 test "panel hint is fixed" {
