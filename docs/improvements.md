@@ -68,7 +68,10 @@ check in `ipc.zig` stubbed). Above the cutline, in rank order:
 Review nits from independent review of the above: done in `76b156f`
 (zmenuctl stdin items must own their bytes after sanitizing, a zero delta
 from no selection stays put, phantom zero-length footer spans dropped,
-test gaps for the doc-haystack padded query and mods/result sanitizing).
+test gaps for the doc-haystack padded query and mods/result sanitizing)
+and `487a9aa` (fuzzy1 highlight is exactly the scored alignment with no
+substring shortcut, a no-op move does not set `moved`, zmenuctl does not
+abandon a duplicate when sanitizing).
 
 Below the cutline:
 
