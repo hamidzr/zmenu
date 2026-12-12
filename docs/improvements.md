@@ -16,39 +16,74 @@ check in `ipc.zig` stubbed). Above the cutline, in rank order:
    loads config for menu `x` while `applyArgs` sets the title to `--menu-id`.
    Evidence: `src/cli/args.zig` `hasFlag`/`findArgValue`, called from
    `src/cli.zig` for `--help`/`--version`/`--init-config`/menu-id resolution.
-   Impact medium, effort s, risk low.
+   Impact medium, effort s, risk low. Done in `a8210ee` (plus `38719b6`).
 2. **`direct`/`fuzzy1`/`fuzzy3` match the untrimmed query** (reliability).
    Blank checks, the fuzzy token search and the Levenshtein fallback use the
    trimmed query, but the other methods search with raw edge spaces, so a
    scope rest like `" gmail"` (or any padded query) matches nothing under
    `direct`. Evidence: `src/search.zig` `matchTexts` passes `query` to those
    methods and `trimmed` to the rest. Impact medium, effort s, risk low.
+   Done in `f50366d`.
 3. **Confirm expiry boundary disagrees with confirm acceptance**
    (reliability). `request` accepts a second Enter at exactly the deadline
    (`now <= deadline`) while `expire` clears the pending state at the same
    instant (`now >= deadline`), so the timer and the key path disagree on
    the boundary millisecond. Evidence: `src/confirm.zig` `request`/`expire`.
-   Impact low, effort s, risk low.
+   Impact low, effort s, risk low. Done in `da2cd11`.
 4. **Moving down from no selection skips the first row** (ui-ux).
    `moveSelection` clamps the base with `@max(selected, 0)`, so from the
    no-selection state (-1, reachable after a click outside the rows) Down
    lands on row 1 instead of row 0, while Up wraps to the last row.
    Evidence: `src/menu.zig` `moveSelection`. Impact low, effort s, risk low.
+   Done in `106b8f2`.
+5. **Footer key spans could run past the truncated text** (reliability).
+   `actions.render` computed span lengths from the full key glyphs even when
+   the buffer cut them off, and an empty buffer panicked on `buf.len - 1`.
+   A long IPC action label could push a span past the footer string, which
+   AppKit rejects. Evidence: probe over `src/actions.zig` `render` with
+   small buffers and a 600-byte label. Impact medium, effort s, risk low.
+   Done in `00e0a80`.
+6. **Non-UTF-8 text stringified to JSON as a byte array** (reliability).
+   std.json emits invalid UTF-8 strings as number arrays, so a non-UTF-8
+   query (argv/env initial query) produced `"query":[255,...]` on accept,
+   and zmenuctl sent labels from stdin/argv the server then could not parse
+   back as strings. Evidence: probe output `{"query":[169,1,195,...]}` from
+   `accept.spliceFields`; e2e socket capture after the fix shows a string
+   with U+FFFD. New shared `io_compat.sanitizeUtf8`. Impact medium, effort
+   s, risk low. Done in `8e34c26` (ownership correction in `76b156f`).
+7. **Cache values with invalid UTF-8 loaded back with stray quotes**
+   (reliability). A value needing the quoted (JSON) form was written with
+   raw invalid bytes, failed to parse on load, and came back including the
+   quotes and escapes. Evidence: randomized save/load probe over
+   `src/cache.zig`. Impact low, effort s, risk low. Done in `e33d723`.
+8. **`fuzzy1`/`fuzzy3` loose matches were never highlighted** (ui-ux).
+   Highlight only knew the substring case for those methods, so a row found
+   by subsequence search (the common case) drew no matched characters,
+   against the README claim that highlighting follows ranking. Evidence:
+   probe: 7/7 fuzzy1 and 5/5 fuzzy3 matches unhighlighted on curated cases.
+   `score.sahilmPositions` exposes the scored alignment; fuzzy3 mirrors
+   `fuzzyContainsConsec`. Impact medium, effort m, risk low (highlight
+   only; matchers unchanged). Done in `d90a140`.
+
+Review nits from independent review of the above: done in `76b156f`
+(zmenuctl stdin items must own their bytes after sanitizing, a zero delta
+from no selection stays put, phantom zero-length footer spans dropped,
+test gaps for the doc-haystack padded query and mods/result sanitizing).
 
 Below the cutline:
 
-5. **Config lines without a colon are silently ignored**
+9. **Config lines without a colon are silently ignored**
    (`src/cli/config_file.zig` `applyConfigContents`). A typo like
    `title Menu` does nothing instead of naming the line. Making it an error
    could break existing files with stray text lines, so this needs a product
    call. Recommended: error on a non-empty, non-comment line with no colon
    that starts with a known key word.
-6. **Pre-existing `mods`/`arg`/`result` fields in an IPC payload survive a
+10. **Pre-existing `mods`/`arg`/`result` fields in an IPC payload survive a
    plain Enter** (`src/accept.zig` `spliceFields`). Already recorded
    2026-12-07; `IPC_PROTOCOL.md` says `mods` is absent for plain Enter, but
    deleting client fields conflicts with the preserve-unknown-fields rule.
    Recommended: leave unless a client trips on it.
-7. **`--help` omits a few accepted flags** (`--restore-query`,
+11. **`--help` omits a few accepted flags** (`--restore-query`,
    `--accept-custom-selection`, `--levenshtein-fallback`, `--vibrancy=`).
    Copy-only; listed for a docs pass.
 
