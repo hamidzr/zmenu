@@ -135,7 +135,7 @@ zmenuctl --menu-id demo --json < message.json # send a raw protocol message
 Or raw protocol:
 
 ```text
-46
+57
 {"v":2,"cmd":"append","items":[{"id":"hi","label":"hi"}]}
 ```
 
