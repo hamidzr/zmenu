@@ -35,7 +35,7 @@ pub fn filterIndices(
             matches.appendAssumeCapacity(.{ .index = idx, .score = 0 });
         }
     } else {
-        matchTexts(labels, query, trimmed, opts, matches);
+        matchTexts(labels, trimmed, opts, matches);
     }
 
     for (matches.items[0..effectiveLimit(opts.limit, matches.items.len)]) |match| {
@@ -43,13 +43,15 @@ pub fn filterIndices(
     }
 }
 
-/// matches of a non-blank query against one text per item, ordered by the options
-fn matchTexts(texts: []const []const u8, query: []const u8, trimmed: []const u8, opts: Options, matches: *std.ArrayList(Match)) void {
+/// matches of a non-blank query against one text per item, ordered by the options;
+/// every method searches the trimmed query, so edge spaces (a scope rest can
+/// carry one) never change the result
+fn matchTexts(texts: []const []const u8, trimmed: []const u8, opts: Options, matches: *std.ArrayList(Match)) void {
     switch (opts.method) {
-        .direct => fuzzy.directSearch(texts, query, matches),
+        .direct => fuzzy.directSearch(texts, trimmed, matches),
         .fuzzy, .default => fuzzy.fuzzyTokenSearch(texts, trimmed, matches),
-        .fuzzy3 => fuzzy.fuzzySearchBrute(texts, query, 2, matches),
-        .fuzzy1 => fuzzy.fuzzyScoreSearch(texts, query, opts.preserve_order, matches),
+        .fuzzy3 => fuzzy.fuzzySearchBrute(texts, trimmed, 2, matches),
+        .fuzzy1 => fuzzy.fuzzyScoreSearch(texts, trimmed, opts.preserve_order, matches),
     }
 
     if (opts.levenshtein_fallback and matches.items.len < 3) {
@@ -95,7 +97,7 @@ pub fn filterDocs(
             },
             else => {
                 fillView(view, docs, candidates, .haystack);
-                matchTexts(view.items, query, trimmed, opts, matches);
+                matchTexts(view.items, trimmed, opts, matches);
             },
         }
         // match indexes are positions in candidates; hand back doc indexes
@@ -139,6 +141,21 @@ test "direct smart-case matches only uppercase when query has uppercase" {
     matches.clearRetainingCapacity();
     filterIndices(labels[0..], "br", .{ .method = .direct }, &matches, &out);
     try std.testing.expectEqualSlices(usize, &[_]usize{ 1, 2 }, out.items);
+}
+
+test "every method matches a space-padded query" {
+    const labels = [_][]const u8{"Safari"};
+    var matches = std.ArrayList(Match).empty;
+    var out = std.ArrayList(usize).empty;
+    defer matches.deinit(std.testing.allocator);
+    defer out.deinit(std.testing.allocator);
+    try matches.ensureTotalCapacity(std.testing.allocator, labels.len);
+    try out.ensureTotalCapacity(std.testing.allocator, labels.len);
+
+    for ([_]SearchMethod{ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
+        filterIndices(&labels, " saf ", .{ .method = method, .levenshtein_fallback = false }, &matches, &out);
+        try std.testing.expectEqualSlices(usize, &[_]usize{0}, out.items);
+    }
 }
 
 test "fuzzy tokenized requires all tokens" {
