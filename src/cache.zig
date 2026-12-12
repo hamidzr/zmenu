@@ -44,6 +44,24 @@ pub fn load(allocator: std.mem.Allocator, menu_id: []const u8) !?State {
     };
 }
 
+test "values with invalid UTF-8 save and load back sanitized, without stray quotes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const scratch = try test_env.Scratch.init(allocator, "cache-utf8");
+    defer scratch.deinit();
+    const guard = try test_env.Guard.init(allocator, &.{"XDG_CACHE_HOME"});
+    defer guard.restore();
+    test_env.set("XDG_CACHE_HOME", scratch.root);
+
+    // the leading space forces the quoted form, where raw invalid bytes
+    // would make the JSON string unparseable on load
+    try save(allocator, "work", .{ .last_query = " \xff", .last_selection = "a\n\xfe", .last_selection_time = 1 });
+    const loaded = (try load(allocator, "work")).?;
+    try std.testing.expectEqualStrings(" \u{FFFD}", loaded.last_query);
+    try std.testing.expectEqualStrings("a\n\u{FFFD}", loaded.last_selection);
+}
+
 pub const StartQuery = struct {
     query: []const u8,
     /// came from the cache rather than the user; never auto-accept on it
@@ -95,10 +113,14 @@ pub fn save(allocator: std.mem.Allocator, menu_id: []const u8, state: State) !vo
     const file = try io_compat.createFileAbsolute(path, .{ .truncate = true, .permissions = std.Io.File.Permissions.fromMode(0o600) });
     defer io_compat.closeFile(file);
 
+    // a quoted value is written as JSON, which only parses back when it is
+    // valid UTF-8; stdin labels are arbitrary bytes, so clean them first
+    const last_query = try io_compat.sanitizeUtf8(allocator, state.last_query);
+    const last_selection = try io_compat.sanitizeUtf8(allocator, state.last_selection);
     try io_compat.filePrint(
         file,
         "last_query: {f}\nlast_selection: {f}\nlast_selection_time: {d}\n",
-        .{ quoted(state.last_query), quoted(state.last_selection), state.last_selection_time },
+        .{ quoted(last_query), quoted(last_selection), state.last_selection_time },
     );
 }
 
