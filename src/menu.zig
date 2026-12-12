@@ -632,6 +632,7 @@ pub const Model = struct {
             return;
         }
 
+        if (self.selected < 0 and delta == 0) return;
         const count: isize = @intCast(self.rows.items.len);
         // no selection (-1): Down lands on the first row, Up wraps to the last
         const base: isize = if (self.selected >= 0) self.selected else if (delta < 0) 0 else -1;
@@ -646,6 +647,7 @@ pub const Model = struct {
             return;
         }
 
+        if (self.selected < 0 and delta == 0) return;
         const last: isize = @intCast(self.rows.items.len - 1);
         // no selection (-1): a downward move lands on the first row, not the second
         const base: isize = if (self.selected >= 0) self.selected else if (delta < 0) 0 else -1;

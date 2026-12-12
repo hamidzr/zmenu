@@ -158,6 +158,16 @@ test "every method matches a space-padded query" {
     }
 }
 
+test "padded query matches through the doc haystack path too" {
+    const docs = [_]Doc{ doc("Safari", "", ""), doc("Notes", "", "") };
+    var run = try DocRun.init(docs.len);
+    defer run.deinit();
+    const only = [_]usize{ 0, 1 };
+    for ([_]SearchMethod{ .direct, .fuzzy1, .fuzzy3 }) |method| {
+        try std.testing.expectEqualSlices(usize, &.{0}, run.filter(&docs, &only, " saf ", .{ .method = method, .levenshtein_fallback = false }));
+    }
+}
+
 test "fuzzy tokenized requires all tokens" {
     const labels = [_][]const u8{ "alpha bravo", "alpha", "bravo" };
     var matches = std.ArrayList(Match).empty;

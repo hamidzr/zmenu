@@ -186,10 +186,11 @@ test "splice keeps non-UTF-8 field values as strings" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const out = try spliceFields(a, "{\"label\":\"x\"}", .{ .query = "a\xffb", .arg = "\xc3c" });
+    const out = try spliceFields(a, "{\"label\":\"x\"}", .{ .query = "a\xffb", .mods = "\xffcmd", .arg = "\xc3c", .result = "\xfe" });
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, a, out, .{});
     try std.testing.expectEqualStrings("a\u{FFFD}b", parsed.object.get("query").?.string);
-    try std.testing.expectEqualStrings("\u{FFFD}c", parsed.object.get("arg").?.string);
+    try std.testing.expectEqualStrings("\u{FFFD}cmd", parsed.object.get("mods").?.string);
+    try std.testing.expectEqualStrings("\u{FFFD}", parsed.object.get("result").?.string);
 }
 
 test "template rows output their arg and result" {

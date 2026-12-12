@@ -156,8 +156,11 @@ fn readItemsFromStdin(allocator: std.mem.Allocator, items: *std.ArrayList(ipc.It
     defer input.deinit(allocator);
 
     for (input.lines) |line| {
-        const owned = try io_compat.sanitizeUtf8(allocator, line);
-        try items.append(allocator, .{ .id = owned, .label = owned });
+        // dupe first: sanitize returns its input unchanged when already valid,
+        // and the line buffer is freed when this function returns
+        const owned = try allocator.dupe(u8, line);
+        const clean = try io_compat.sanitizeUtf8(allocator, owned);
+        try items.append(allocator, .{ .id = clean, .label = clean });
     }
 }
 

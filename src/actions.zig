@@ -158,8 +158,10 @@ pub fn render(buf: []u8, value: *const Hint) Rendered {
         // the span covers only the keys that fit, so it stays inside the text
         const keys_start = len;
         len = append(room, len, keys);
-        out.key_spans[out.span_count] = .{ .location = highlight.utf16Len(room[0..keys_start]), .length = highlight.utf16Len(room[keys_start..len]) };
-        out.span_count += 1;
+        if (len > keys_start) {
+            out.key_spans[out.span_count] = .{ .location = highlight.utf16Len(room[0..keys_start]), .length = highlight.utf16Len(room[keys_start..len]) };
+            out.span_count += 1;
+        }
         len = append(room, len, " ");
         len = append(room, len, segment.label);
     }

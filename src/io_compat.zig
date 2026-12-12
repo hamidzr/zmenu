@@ -110,6 +110,9 @@ test sanitizeUtf8 {
     defer allocator.free(replaced);
     try std.testing.expectEqualStrings("a\u{FFFD}b\u{FFFD}c\u{FFFD}\u{FFFD}", replaced);
     try std.testing.expect(std.unicode.utf8ValidateSlice(replaced));
+    const strays = try sanitizeUtf8(allocator, "\x80\xf8x");
+    defer allocator.free(strays);
+    try std.testing.expectEqualStrings("\u{FFFD}\u{FFFD}x", strays);
 }
 
 pub fn getEnvVarOwned(allocator: std.mem.Allocator, name: []const u8) EnvError![]const u8 {
