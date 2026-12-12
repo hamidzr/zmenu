@@ -377,6 +377,11 @@ test "menu id resolution skips values consumed by earlier flags" {
     try std.testing.expect(try resolveMenuIDFromArgs(arena.allocator(), &.{ "zmenu", "--title", "--menu-id", "work" }, &diag) == null);
     try std.testing.expectEqualStrings("work", (try resolveMenuIDFromArgs(arena.allocator(), &.{ "zmenu", "--title", "x", "--menu-id", "work" }, &diag)).?);
     try std.testing.expectEqualStrings("eq", (try resolveMenuIDFromArgs(arena.allocator(), &.{ "zmenu", "--menu-id=eq" }, &diag)).?);
+    // short value flags and `--flag=value` forms are consumed the same way
+    try std.testing.expect(try resolveMenuIDFromArgs(arena.allocator(), &.{ "zmenu", "-t", "--menu-id", "work" }, &diag) == null);
+    try std.testing.expect(try resolveMenuIDFromArgs(arena.allocator(), &.{ "zmenu", "--title", "--menu-id=eq" }, &diag) == null);
+    try std.testing.expect(!hasFlag(&.{ "zmenu", "-q", "-h" }, "-h"));
+    try std.testing.expect(!hasFlag(&.{ "zmenu", "-t", "-V" }, "-V"));
 }
 
 test "restore-query flags" {
