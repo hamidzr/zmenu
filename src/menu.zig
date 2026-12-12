@@ -443,6 +443,10 @@ pub const Model = struct {
     fn reindex(self: *Model) void {
         self.candidates.clearRetainingCapacity();
         self.templates.clearRetainingCapacity();
+        // the scoped list indexes the old items; drop it until the next filter
+        self.scoped.clearRetainingCapacity();
+        self.active_scope = null;
+        self.search_offset = 0;
         for (self.items, 0..) |item, index| {
             if (item.template == .none) {
                 self.candidates.appendAssumeCapacity(index);
@@ -1222,4 +1226,24 @@ test "selection by id is kept inside a scope" {
     try model.prependItems(allocator, &.{kindItem("t0", "New Gmail tab", "tab")});
     model.applyFilterKeepSelection("t gmail", .{});
     try std.testing.expectEqualStrings("t1", model.selectedItem().?.id.?);
+}
+
+test "an items update drops stale scope state until the next filter" {
+    const allocator = std.testing.allocator;
+    var model = try scopedModel(allocator);
+    defer model.deinit(allocator);
+    model.applyFilter("t gmail", .{});
+    try std.testing.expectEqualStrings("Tabs", model.scopeLabel().?);
+    try std.testing.expectEqual(@as(usize, 2), model.counterTotal());
+
+    // shrink the items under the active scope: no stale indexes or counts
+    try model.setItems(allocator, &.{kindItem("only", "Only tab", "tab")});
+    try std.testing.expect(model.scopeLabel() == null);
+    try std.testing.expectEqual(@as(usize, 1), model.counterTotal());
+    try std.testing.expectEqualStrings("t gmail", model.searchText("t gmail"));
+
+    // the next filter recomputes the scope as usual
+    model.applyFilter("t only", .{});
+    try std.testing.expectEqualStrings("Tabs", model.scopeLabel().?);
+    try std.testing.expectEqual(@as(usize, 1), model.counterTotal());
 }
