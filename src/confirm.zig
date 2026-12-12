@@ -115,10 +115,11 @@ pub const State = struct {
         return true;
     }
 
-    /// Clears a pending confirmation whose time is up. True when it did.
+    /// Clears a pending confirmation whose time is up (past the deadline, so
+    /// the boundary instant still confirms, as in `request`). True when it did.
     pub fn expire(self: *State, now_ms: i64) bool {
         const pending = self.pending orelse return false;
-        if (now_ms < pending.deadline_ms) return false;
+        if (now_ms <= pending.deadline_ms) return false;
         self.pending = null;
         return true;
     }
@@ -198,7 +199,9 @@ test "selection change, removal and timeout clear the pending state" {
     _ = state.request(key, .{}, .default, 100);
     try std.testing.expect(!state.expire(100 + timeout_ms - 1));
     try std.testing.expect(state.isPending());
-    try std.testing.expect(state.expire(100 + timeout_ms));
+    // the deadline instant itself still confirms (see request), so it does not expire yet
+    try std.testing.expect(!state.expire(100 + timeout_ms));
+    try std.testing.expect(state.expire(100 + timeout_ms + 1));
     try std.testing.expect(!state.isPending());
     try std.testing.expect(!state.expire(1 << 40));
 
