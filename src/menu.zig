@@ -633,7 +633,9 @@ pub const Model = struct {
         }
 
         const count: isize = @intCast(self.rows.items.len);
-        self.selected = @mod(@max(self.selected, 0) + delta, count);
+        // no selection (-1): Down lands on the first row, Up wraps to the last
+        const base: isize = if (self.selected >= 0) self.selected else if (delta < 0) 0 else -1;
+        self.selected = @mod(base + delta, count);
     }
 
     /// move without wrapping, clamped to the first and last row
@@ -645,7 +647,9 @@ pub const Model = struct {
         }
 
         const last: isize = @intCast(self.rows.items.len - 1);
-        self.selected = std.math.clamp(@max(self.selected, 0) +| delta, 0, last);
+        // no selection (-1): a downward move lands on the first row, not the second
+        const base: isize = if (self.selected >= 0) self.selected else if (delta < 0) 0 else -1;
+        self.selected = std.math.clamp(base +| delta, 0, last);
     }
 
     pub fn selectFirst(self: *Model) void {
@@ -721,7 +725,10 @@ test "moveSelection wraps both ways" {
 
     model.selected = -1;
     model.moveSelection(1);
-    try std.testing.expectEqual(@as(isize, 1), model.selected);
+    try std.testing.expectEqual(@as(isize, 0), model.selected);
+    model.selected = -1;
+    model.moveSelection(-1);
+    try std.testing.expectEqual(@as(isize, 2), model.selected);
 }
 
 fn idItem(id: ?[:0]const u8, label: [:0]const u8) MenuItem {
@@ -870,6 +877,15 @@ test "clamped moves stop at the ends and count as user moves" {
     model.applyFilter("zzzz", .{ .levenshtein_fallback = false });
     model.selectLast();
     try std.testing.expectEqual(@as(isize, -1), model.selected);
+
+    // from no selection a clamped move down lands on the first row
+    model.applyFilter("", .{});
+    model.selected = -1;
+    model.moveSelectionClamped(1);
+    try std.testing.expectEqual(@as(isize, 0), model.selected);
+    model.selected = -1;
+    model.moveSelectionClamped(-1);
+    try std.testing.expectEqual(@as(isize, 0), model.selected);
 }
 
 fn richItem(label: [:0]const u8, subtitle: ?[:0]const u8, keywords: ?[]const u8) MenuItem {
