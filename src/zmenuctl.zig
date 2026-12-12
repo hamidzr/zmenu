@@ -85,7 +85,9 @@ pub fn main(init: std.process.Init) !void {
     } else {
         for (item_args) |arg| {
             if (arg.len == 0) continue;
-            try items.append(allocator, .{ .id = arg, .label = arg });
+            // JSON text must be valid UTF-8 or std.json emits a byte array
+            const clean = try io_compat.sanitizeUtf8(allocator, arg);
+            try items.append(allocator, .{ .id = clean, .label = clean });
         }
     }
 
@@ -154,7 +156,7 @@ fn readItemsFromStdin(allocator: std.mem.Allocator, items: *std.ArrayList(ipc.It
     defer input.deinit(allocator);
 
     for (input.lines) |line| {
-        const owned = try allocator.dupe(u8, line);
+        const owned = try io_compat.sanitizeUtf8(allocator, line);
         try items.append(allocator, .{ .id = owned, .label = owned });
     }
 }

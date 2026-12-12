@@ -80,6 +80,38 @@ pub fn readAllFile(allocator: std.mem.Allocator, file: std.Io.File, max_bytes: u
     return readAllFromFd(allocator, file.handle, max_bytes);
 }
 
+/// `text` unchanged when valid UTF-8, else a copy with each invalid byte
+/// replaced by U+FFFD. std.json stringifies invalid UTF-8 as a byte array,
+/// so anything headed for JSON text must go through this first.
+pub fn sanitizeUtf8(allocator: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error![]const u8 {
+    if (std.unicode.utf8ValidateSlice(text)) return text;
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    var i: usize = 0;
+    while (i < text.len) {
+        const len = std.unicode.utf8ByteSequenceLength(text[i]) catch 0;
+        const sequence = text[i..@min(text.len, i + len)];
+        if (len == 0 or sequence.len < len or (std.unicode.utf8Decode(sequence) catch null) == null) {
+            try out.appendSlice(allocator, "\u{FFFD}");
+            i += 1;
+            continue;
+        }
+        try out.appendSlice(allocator, sequence);
+        i += sequence.len;
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+test sanitizeUtf8 {
+    const allocator = std.testing.allocator;
+    const plain = "caf\u{e9} \u{1F600}";
+    try std.testing.expect((try sanitizeUtf8(allocator, plain)).ptr == plain.ptr);
+    const replaced = try sanitizeUtf8(allocator, "a\xffb\xc3c\xe6\x9d");
+    defer allocator.free(replaced);
+    try std.testing.expectEqualStrings("a\u{FFFD}b\u{FFFD}c\u{FFFD}\u{FFFD}", replaced);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(replaced));
+}
+
 pub fn getEnvVarOwned(allocator: std.mem.Allocator, name: []const u8) EnvError![]const u8 {
     const name_z = try allocator.dupeSentinel(u8, name, 0);
     defer allocator.free(name_z);

@@ -1,4 +1,5 @@
 const std = @import("std");
+const io_compat = @import("io_compat.zig");
 const menu = @import("menu.zig");
 const mods_mod = @import("mods.zig");
 
@@ -73,12 +74,13 @@ pub const Fields = struct {
 pub fn spliceFields(arena: std.mem.Allocator, payload: []const u8, fields: Fields) ![]const u8 {
     var parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, payload, .{});
     if (parsed != .object) return error.NotAnObject;
-    try parsed.object.put(arena, "query", .{ .string = fields.query });
+    // invalid UTF-8 would stringify as a byte array, not a string; replace it
+    try parsed.object.put(arena, "query", .{ .string = try io_compat.sanitizeUtf8(arena, fields.query) });
     if (fields.mods) |mods| {
-        if (mods.len > 0) try parsed.object.put(arena, "mods", .{ .string = mods });
+        if (mods.len > 0) try parsed.object.put(arena, "mods", .{ .string = try io_compat.sanitizeUtf8(arena, mods) });
     }
-    if (fields.arg) |arg| try parsed.object.put(arena, "arg", .{ .string = arg });
-    if (fields.result) |result| try parsed.object.put(arena, "result", .{ .string = result });
+    if (fields.arg) |arg| try parsed.object.put(arena, "arg", .{ .string = try io_compat.sanitizeUtf8(arena, arg) });
+    if (fields.result) |result| try parsed.object.put(arena, "result", .{ .string = try io_compat.sanitizeUtf8(arena, result) });
     var out: std.Io.Writer.Allocating = .init(arena);
     try std.json.Stringify.value(parsed, .{}, &out.writer);
     return out.written();
@@ -178,6 +180,16 @@ test "splice omits empty mods and unset fields" {
     try expectJsonField(a, out, "result", null);
     try expectJsonField(a, out, "query", "q");
     try std.testing.expectError(error.NotAnObject, spliceFields(a, "[1]", .{ .query = "q" }));
+}
+
+test "splice keeps non-UTF-8 field values as strings" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const out = try spliceFields(a, "{\"label\":\"x\"}", .{ .query = "a\xffb", .arg = "\xc3c" });
+    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, a, out, .{});
+    try std.testing.expectEqualStrings("a\u{FFFD}b", parsed.object.get("query").?.string);
+    try std.testing.expectEqualStrings("\u{FFFD}c", parsed.object.get("arg").?.string);
 }
 
 test "template rows output their arg and result" {
