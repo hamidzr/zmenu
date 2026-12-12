@@ -3,6 +3,55 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2026-12-12: Ember improve round (Linux host, plain-Zig modules)
+
+Focus: bugs reachable from plain-Zig modules, each reproduced with a failing
+probe test before the fix on this Linux host (the AppKit build cannot run
+here; the full plain suite ran in a scratch copy with the macOS-only `lstat`
+check in `ipc.zig` stubbed). Above the cutline, in rank order:
+
+1. **Flag values are scanned as flags** (reliability). `args.hasFlag` and
+   `findArgValue` walk every argument, so `--title --help` prints help,
+   `--title --init-config` writes a config file, and `--title --menu-id x`
+   loads config for menu `x` while `applyArgs` sets the title to `--menu-id`.
+   Evidence: `src/cli/args.zig` `hasFlag`/`findArgValue`, called from
+   `src/cli.zig` for `--help`/`--version`/`--init-config`/menu-id resolution.
+   Impact medium, effort s, risk low.
+2. **`direct`/`fuzzy1`/`fuzzy3` match the untrimmed query** (reliability).
+   Blank checks, the fuzzy token search and the Levenshtein fallback use the
+   trimmed query, but the other methods search with raw edge spaces, so a
+   scope rest like `" gmail"` (or any padded query) matches nothing under
+   `direct`. Evidence: `src/search.zig` `matchTexts` passes `query` to those
+   methods and `trimmed` to the rest. Impact medium, effort s, risk low.
+3. **Confirm expiry boundary disagrees with confirm acceptance**
+   (reliability). `request` accepts a second Enter at exactly the deadline
+   (`now <= deadline`) while `expire` clears the pending state at the same
+   instant (`now >= deadline`), so the timer and the key path disagree on
+   the boundary millisecond. Evidence: `src/confirm.zig` `request`/`expire`.
+   Impact low, effort s, risk low.
+4. **Moving down from no selection skips the first row** (ui-ux).
+   `moveSelection` clamps the base with `@max(selected, 0)`, so from the
+   no-selection state (-1, reachable after a click outside the rows) Down
+   lands on row 1 instead of row 0, while Up wraps to the last row.
+   Evidence: `src/menu.zig` `moveSelection`. Impact low, effort s, risk low.
+
+Below the cutline:
+
+5. **Config lines without a colon are silently ignored**
+   (`src/cli/config_file.zig` `applyConfigContents`). A typo like
+   `title Menu` does nothing instead of naming the line. Making it an error
+   could break existing files with stray text lines, so this needs a product
+   call. Recommended: error on a non-empty, non-comment line with no colon
+   that starts with a known key word.
+6. **Pre-existing `mods`/`arg`/`result` fields in an IPC payload survive a
+   plain Enter** (`src/accept.zig` `spliceFields`). Already recorded
+   2026-12-07; `IPC_PROTOCOL.md` says `mods` is absent for plain Enter, but
+   deleting client fields conflicts with the preserve-unknown-fields rule.
+   Recommended: leave unless a client trips on it.
+7. **`--help` omits a few accepted flags** (`--restore-query`,
+   `--accept-custom-selection`, `--levenshtein-fallback`, `--vibrancy=`).
+   Copy-only; listed for a docs pass.
+
 ## 2026-12-07: bug-only round (terminal mode, settings, cache, highlight)
 
 Focus (operator batch): bugs only, after the drain-order and terminal UTF-8 tasks. Ran on macOS

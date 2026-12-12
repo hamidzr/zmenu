@@ -252,10 +252,29 @@ fn nextValue(args: []const [:0]const u8, i: *usize, diag: *parse.Diag) ![:0]cons
     return args[i.*];
 }
 
+/// flags that take the next argument as their value (the separate form;
+/// `--flag=value` forms carry their value in the same argument)
+fn takesValue(arg: []const u8) bool {
+    const value_flags = [_][]const u8{
+        "--menu-id",                "-m",                     "--initial-query",        "-q",                "--title",                  "-t",
+        "--prompt",                 "-p",                     "--search-method",        "-s",                "--numeric-selection-mode", "--limit",
+        "--min-width",              "--min-height",           "--max-width",            "--max-height",      "--row-height",             "--field-height",
+        "--padding",                "--numeric-column-width", "--icon-column-width",    "--corner-radius",   "--background-color",       "--list-background-color",
+        "--field-background-color", "--text-color",           "--secondary-text-color", "--selection-color",
+    };
+    for (value_flags) |candidate| {
+        if (std.mem.eql(u8, arg, candidate)) return true;
+    }
+    return false;
+}
+
 pub fn hasFlag(args: []const [:0]const u8, flag: []const u8) bool {
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
-        if (std.mem.eql(u8, args[i], flag)) return true;
+        const arg = args[i];
+        if (std.mem.eql(u8, arg, flag)) return true;
+        // a value that looks like a flag belongs to the flag before it
+        if (takesValue(arg)) i += 1;
     }
     return false;
 }
@@ -273,6 +292,8 @@ fn findArgValue(args: []const [:0]const u8, long_flag: []const u8, short_flag: [
                 return arg[long_flag.len + 1 ..];
             }
         }
+        // skip values consumed by earlier flags, matching applyArgs
+        if (takesValue(arg)) i += 1;
     }
     return null;
 }
@@ -335,6 +356,27 @@ test "unknown flags are collected, not fatal, and do not eat values" {
     try std.testing.expectEqualStrings("-not-a-flag", config.initial_query);
     try std.testing.expect(!config.follow_stdin);
     try std.testing.expectEqualStrings("work", config.menu_id);
+}
+
+test "flag values that look like flags are not flags" {
+    try std.testing.expect(!hasFlag(&.{ "zmenu", "--title", "--help" }, "--help"));
+    try std.testing.expect(!hasFlag(&.{ "zmenu", "--title", "--init-config" }, "--init-config"));
+    try std.testing.expect(!hasFlag(&.{ "zmenu", "-q", "--version" }, "--version"));
+    try std.testing.expect(hasFlag(&.{ "zmenu", "--title", "x", "--help" }, "--help"));
+    try std.testing.expect(hasFlag(&.{ "zmenu", "--help" }, "--help"));
+    try std.testing.expect(!hasFlag(&.{ "zmenu", "--title=--help" }, "--help"));
+    // a trailing value flag with nothing after it does not run past the end
+    try std.testing.expect(!hasFlag(&.{ "zmenu", "--title" }, "--help"));
+}
+
+test "menu id resolution skips values consumed by earlier flags" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: parse.Diag = .{};
+    // --menu-id is the title here, so there is no menu id to resolve
+    try std.testing.expect(try resolveMenuIDFromArgs(arena.allocator(), &.{ "zmenu", "--title", "--menu-id", "work" }, &diag) == null);
+    try std.testing.expectEqualStrings("work", (try resolveMenuIDFromArgs(arena.allocator(), &.{ "zmenu", "--title", "x", "--menu-id", "work" }, &diag)).?);
+    try std.testing.expectEqualStrings("eq", (try resolveMenuIDFromArgs(arena.allocator(), &.{ "zmenu", "--menu-id=eq" }, &diag)).?);
 }
 
 test "restore-query flags" {
