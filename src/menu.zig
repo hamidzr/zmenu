@@ -626,13 +626,13 @@ pub const Model = struct {
     }
 
     pub fn moveSelection(self: *Model, delta: isize) void {
+        if (self.selected < 0 and delta == 0) return;
         self.moved = true;
         if (self.rows.items.len == 0) {
             self.selected = -1;
             return;
         }
 
-        if (self.selected < 0 and delta == 0) return;
         const count: isize = @intCast(self.rows.items.len);
         // no selection (-1): Down lands on the first row, Up wraps to the last
         const base: isize = if (self.selected >= 0) self.selected else if (delta < 0) 0 else -1;
@@ -641,13 +641,13 @@ pub const Model = struct {
 
     /// move without wrapping, clamped to the first and last row
     pub fn moveSelectionClamped(self: *Model, delta: isize) void {
+        if (self.selected < 0 and delta == 0) return;
         self.moved = true;
         if (self.rows.items.len == 0) {
             self.selected = -1;
             return;
         }
 
-        if (self.selected < 0 and delta == 0) return;
         const last: isize = @intCast(self.rows.items.len - 1);
         // no selection (-1): a downward move lands on the first row, not the second
         const base: isize = if (self.selected >= 0) self.selected else if (delta < 0) 0 else -1;
@@ -731,6 +731,12 @@ test "moveSelection wraps both ways" {
     model.selected = -1;
     model.moveSelection(-1);
     try std.testing.expectEqual(@as(isize, 2), model.selected);
+    // a zero move from no selection stays put and does not count as a user move
+    model.applyFilter("", .{});
+    model.selected = -1;
+    model.moveSelection(0);
+    try std.testing.expectEqual(@as(isize, -1), model.selected);
+    try std.testing.expect(!model.moved);
 }
 
 fn idItem(id: ?[:0]const u8, label: [:0]const u8) MenuItem {
@@ -888,6 +894,11 @@ test "clamped moves stop at the ends and count as user moves" {
     model.selected = -1;
     model.moveSelectionClamped(-1);
     try std.testing.expectEqual(@as(isize, 0), model.selected);
+    model.applyFilter("", .{});
+    model.selected = -1;
+    model.moveSelectionClamped(0);
+    try std.testing.expectEqual(@as(isize, -1), model.selected);
+    try std.testing.expect(!model.moved);
 }
 
 fn richItem(label: [:0]const u8, subtitle: ?[:0]const u8, keywords: ?[]const u8) MenuItem {

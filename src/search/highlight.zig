@@ -63,9 +63,9 @@ pub fn matchRanges(label: []const u8, query: []const u8, method: types.SearchMet
             } else return none;
         },
         .fuzzy1 => {
-            if (substringAt(folded, folded_query)) |at| {
-                @memset(mask[at .. at + folded_query.len], true);
-            } else if (score.sahilmPositions(folded_query, folded, &positions)) |hit| {
+            // the scored alignment itself (no substring shortcut: sahilm has
+            // no substring tier, and its best occurrence can be a later one)
+            if (score.sahilmPositions(folded_query, folded, &positions)) |hit| {
                 for (hit) |index| mask[index] = true;
             } else return none;
         },
