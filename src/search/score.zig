@@ -9,6 +9,18 @@ const unmatched_leading_char_penalty: i32 = -5;
 const max_unmatched_leading_char_penalty: i32 = -15;
 
 pub fn sahilmScore(pattern: []const u8, candidate: []const u8) ?i32 {
+    return sahilm(pattern, candidate, null);
+}
+
+/// candidate indexes the pattern matched, spelled exactly as `sahilmScore`
+/// aligned it; null when it does not match (or `out` is too small)
+pub fn sahilmPositions(pattern: []const u8, candidate: []const u8, out: []usize) ?[]usize {
+    if (pattern.len > out.len) return null;
+    _ = sahilm(pattern, candidate, out) orelse return null;
+    return out[0..pattern.len];
+}
+
+fn sahilm(pattern: []const u8, candidate: []const u8, positions: ?[]usize) ?i32 {
     if (pattern.len == 0) return null;
     if (candidate.len == 0) return null;
 
@@ -61,6 +73,7 @@ pub fn sahilmScore(pattern: []const u8, candidate: []const u8) ?i32 {
                     const penalty = @as(i32, @intCast(matched_index)) * unmatched_leading_char_penalty;
                     best_score += @max(penalty, max_unmatched_leading_char_penalty);
                 }
+                if (positions) |out| out[pattern_index] = @intCast(matched_index);
                 total_score +|= best_score;
                 matched_count += 1;
                 last_match_index = matched_index;
@@ -91,6 +104,24 @@ fn isSeparator(c: u8) bool {
         '/', '-', '_', ' ', '.', '\\' => true,
         else => false,
     };
+}
+
+test "positions spell the pattern at the scored alignment" {
+    var out: [32]usize = undefined;
+    const hit = sahilmPositions("agda", "agenda", &out).?;
+    try std.testing.expectEqual(@as(usize, 4), hit.len);
+    for (hit, "agda") |index, want| try std.testing.expectEqual(want, "agenda"[index]);
+    // substring and scattered patterns spell too, ascending
+    for ([_][2][]const u8{ .{ "saf", "Safari" }, .{ "vsc", "Visual Studio Code" }, .{ "ggl", "Google Chrome" } }) |pair| {
+        const got = sahilmPositions(pair[0], pair[1], &out) orelse continue;
+        try std.testing.expectEqual(pair[0].len, got.len);
+        for (got, 0..) |index, i| {
+            if (i > 0) try std.testing.expect(index > got[i - 1]);
+            try std.testing.expect(util.charsEqual(pair[1][index], pair[0][i], true));
+        }
+    }
+    try std.testing.expect(sahilmPositions("zz", "agenda", &out) == null);
+    try std.testing.expect(sahilmPositions("agenda", "agenda", out[0..2]) == null);
 }
 
 test "long contiguous match does not overflow" {

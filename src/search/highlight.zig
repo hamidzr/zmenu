@@ -8,6 +8,7 @@
 const std = @import("std");
 const fold = @import("fold.zig");
 const rank = @import("rank.zig");
+const score = @import("score.zig");
 const types = @import("types.zig");
 const util = @import("util.zig");
 
@@ -49,12 +50,24 @@ pub fn matchRanges(label: []const u8, query: []const u8, method: types.SearchMet
                 for (hit) |index| mask[index] = true;
             }
         },
-        // these match the whole query as one substring
-        .direct, .fuzzy3, .fuzzy1 => {
-            // smart case like the matcher: an uppercase query matched case-sensitively
-            const exact = if (util.hasUpperAscii(folded_query)) std.mem.indexOf(u8, folded, folded_query) else null;
-            const at = exact orelse std.ascii.findIgnoreCase(folded, folded_query) orelse return none;
+        .direct => {
+            const at = substringAt(folded, folded_query) orelse return none;
             @memset(mask[at .. at + folded_query.len], true);
+        },
+        // substring hits highlight as one range; looser matches show their alignment
+        .fuzzy3 => {
+            if (substringAt(folded, folded_query)) |at| {
+                @memset(mask[at .. at + folded_query.len], true);
+            } else if (consecPositions(folded, folded_query, &positions)) |hit| {
+                for (hit) |index| mask[index] = true;
+            } else return none;
+        },
+        .fuzzy1 => {
+            if (substringAt(folded, folded_query)) |at| {
+                @memset(mask[at .. at + folded_query.len], true);
+            } else if (score.sahilmPositions(folded_query, folded, &positions)) |hit| {
+                for (hit) |index| mask[index] = true;
+            } else return none;
         },
     }
 
@@ -80,6 +93,41 @@ pub fn matchRanges(label: []const u8, query: []const u8, method: types.SearchMet
         count += 1;
     }
     return out[0..count];
+}
+
+/// smart case like the matchers: an uppercase query matched case-sensitively
+fn substringAt(folded: []const u8, folded_query: []const u8) ?usize {
+    const exact = if (util.hasUpperAscii(folded_query)) std.mem.indexOf(u8, folded, folded_query) else null;
+    return exact orelse std.ascii.findIgnoreCase(folded, folded_query);
+}
+
+/// the alignment `fuzzyContainsConsec` (fuzzy3, min_consecutive 2, case-insensitive)
+/// accepts: the first run of equal chars, then a greedy subsequence for the rest
+fn consecPositions(label: []const u8, query: []const u8, out: []usize) ?[]usize {
+    if (query.len == 0 or query.len > out.len) return null;
+    var min: usize = 2;
+    if (min > query.len) min = query.len;
+    if (label.len < min) return null;
+    var i: usize = 0;
+    while (i + min <= label.len) : (i += 1) {
+        var k: usize = 0;
+        while (k < min) : (k += 1) {
+            if (!util.charsEqual(label[i + k], query[k], true)) break;
+        }
+        if (k != min) continue;
+        for (0..min) |n| out[n] = i + n;
+        var query_index = min;
+        var j = i + min;
+        while (j < label.len and query_index < query.len) : (j += 1) {
+            if (util.charsEqual(label[j], query[query_index], true)) {
+                out[query_index] = j;
+                query_index += 1;
+            }
+        }
+        // like the matcher, only the first consecutive hit is tried
+        return if (query_index == query.len) out[0..query.len] else null;
+    }
+    return null;
 }
 
 /// widen to whole UTF-8 characters: a token's bytes can land inside a multi-byte letter
@@ -202,6 +250,31 @@ test "direct method highlights the occurrence a smart-case query matched" {
     try std.testing.expectEqual(Range{ .start = 6, .end = 11 }, got[0]);
     // lowercase stays case-insensitive: the first occurrence
     try std.testing.expectEqual(Range{ .start = 0, .end = 5 }, matchRanges("Alpha alpha", "alpha", .direct, &out)[0]);
+}
+
+fn expectRangesMethod(label: []const u8, query: []const u8, method: types.SearchMethod, expected: []const Range) !void {
+    var out: [16]Range = undefined;
+    const got = matchRanges(label, query, method, &out);
+    try std.testing.expectEqual(expected.len, got.len);
+    for (expected, got) |want, have| {
+        try std.testing.expectEqual(want.start, have.start);
+        try std.testing.expectEqual(want.end, have.end);
+    }
+}
+
+test "fuzzy3 highlights the consecutive alignment behind a loose match" {
+    try expectRangesMethod("agenda", "agda", .fuzzy3, &.{ .{ .start = 0, .end = 2 }, .{ .start = 4, .end = 6 } });
+    try expectRangesMethod("Safari", "safi", .fuzzy3, &.{ .{ .start = 0, .end = 3 }, .{ .start = 5, .end = 6 } });
+    // substring hits keep the single range, and non-matches stay unhighlighted
+    try expectRangesMethod("Safari", "saf", .fuzzy3, &.{.{ .start = 0, .end = 3 }});
+    try expectRangesMethod("Safari", "zz", .fuzzy3, &.{});
+}
+
+test "fuzzy1 highlights the letters its scoring aligned" {
+    try expectRangesMethod("agenda", "agda", .fuzzy1, &.{ .{ .start = 0, .end = 2 }, .{ .start = 4, .end = 6 } });
+    try expectRangesMethod("Safari", "safi", .fuzzy1, &.{ .{ .start = 0, .end = 3 }, .{ .start = 5, .end = 6 } });
+    try expectRangesMethod("Safari", "saf", .fuzzy1, &.{.{ .start = 0, .end = 3 }});
+    try expectRangesMethod("Safari", "zz", .fuzzy1, &.{});
 }
 
 test "too many ranges are dropped, oversize labels get none" {
