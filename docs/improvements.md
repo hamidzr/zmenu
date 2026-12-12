@@ -73,20 +73,27 @@ and `487a9aa` (fuzzy1 highlight is exactly the scored alignment with no
 substring shortcut, a no-op move does not set `moved`, zmenuctl does not
 abandon a duplicate when sanitizing).
 
+9. **Stale scope state after an items update** (reliability). `reindex`
+   rebuilt candidates/templates but left `scoped`/`active_scope` pointing
+   at the old items, so `counterTotal()` could exceed the new item count
+   until the next filter (the GUI refilters first, so this was latent).
+   Evidence: randomized Model probe asserting `counterTotal() <= items.len`
+   after every operation. Impact low, effort s, risk low. Done in `14d7f77`.
+
 Below the cutline:
 
-9. **Config lines without a colon are silently ignored**
+10. **Config lines without a colon are silently ignored**
    (`src/cli/config_file.zig` `applyConfigContents`). A typo like
    `title Menu` does nothing instead of naming the line. Making it an error
    could break existing files with stray text lines, so this needs a product
    call. Recommended: error on a non-empty, non-comment line with no colon
    that starts with a known key word.
-10. **Pre-existing `mods`/`arg`/`result` fields in an IPC payload survive a
+11. **Pre-existing `mods`/`arg`/`result` fields in an IPC payload survive a
    plain Enter** (`src/accept.zig` `spliceFields`). Already recorded
    2026-12-07; `IPC_PROTOCOL.md` says `mods` is absent for plain Enter, but
    deleting client fields conflicts with the preserve-unknown-fields rule.
    Recommended: leave unless a client trips on it.
-11. **`--help` omits a few accepted flags** (`--restore-query`,
+12. **`--help` omits a few accepted flags** (`--restore-query`,
    `--accept-custom-selection`, `--levenshtein-fallback`, `--vibrancy=`).
    Copy-only; listed for a docs pass.
 
