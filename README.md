@@ -115,6 +115,7 @@ Sizes are floating-point points.
 | `GMENU_NUMERIC_SELECTION_MODE` | `on`, `off`, or `auto` (shortcuts only when at most 9 items match) | `auto` |
 | `GMENU_NO_NUMERIC_SELECTION` | Legacy alias: true sets mode `off`, false sets `on`; `GMENU_NUMERIC_SELECTION_MODE` wins if both are set | unset |
 | `GMENU_SHOW_ICONS` | Show the item icon column | `false` |
+| `GMENU_LIMIT` | Max matching rows (`0` = no limit) | `0` |
 
 ### IPC + dynamic items
 zmenu listens on a local Unix socket for dynamic item updates. Protocol v2 accepts an optional

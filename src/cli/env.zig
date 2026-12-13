@@ -115,6 +115,9 @@ pub fn applyEnv(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *
     if (try envValue(allocator, diag, "GMENU_SHOW_ICONS")) |value| {
         config.show_icons = try parse.parseBool(value);
     }
+    if (try envValue(allocator, diag, "GMENU_LIMIT")) |value| {
+        config.search.limit = try std.fmt.parseInt(usize, value, 10);
+    }
 }
 
 /// null when the variable is unset; a set variable becomes diag's source so a
@@ -146,6 +149,27 @@ test "a bad env value names the variable and value" {
     try std.testing.expectError(error.InvalidBool, applyEnv(allocator, &config, &diag));
     try std.testing.expectEqualStrings("GMENU_TERMINAL_MODE", diag.source);
     try std.testing.expectEqualStrings("maybe", diag.value.?);
+}
+
+test "GMENU_LIMIT sets the search limit and bad values name the variable" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const guard = try test_env.Guard.init(allocator, &.{ "GMENU_TITLE", "GMENU_MENU_ID", "GMENU_LIMIT" });
+    defer guard.restore();
+    test_env.unset("GMENU_TITLE");
+    test_env.unset("GMENU_MENU_ID");
+
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    test_env.set("GMENU_LIMIT", "7");
+    try applyEnv(allocator, &config, &diag);
+    try std.testing.expectEqual(@as(usize, 7), config.search.limit);
+
+    test_env.set("GMENU_LIMIT", "wide");
+    try std.testing.expectError(error.InvalidCharacter, applyEnv(allocator, &config, &diag));
+    try std.testing.expectEqualStrings("GMENU_LIMIT", diag.source);
+    try std.testing.expectEqualStrings("wide", diag.value.?);
 }
 
 test "negative and huge env sizes name the variable" {
