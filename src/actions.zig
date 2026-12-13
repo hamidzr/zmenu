@@ -170,12 +170,24 @@ pub fn render(buf: []u8, value: *const Hint) Rendered {
     return out;
 }
 
-/// appends as much of `text` as fits, never splitting a character
+/// appends as much of `text` as fits, never splitting a character; an
+/// embedded NUL becomes U+FFFD, as the footer reaches AppKit as a C string
 fn append(buf: []u8, len: usize, text: []const u8) usize {
     var take = @min(text.len, buf.len - len);
     while (take > 0 and take < text.len and text[take] & 0xC0 == 0x80) take -= 1;
-    @memcpy(buf[len .. len + take], text[0..take]);
-    return len + take;
+    var written = len;
+    for (text[0..take]) |byte| {
+        if (byte == 0) {
+            if (written + 3 > buf.len) break;
+            @memcpy(buf[written..][0..3], "\u{FFFD}");
+            written += 3;
+        } else {
+            if (written >= buf.len) break;
+            buf[written] = byte;
+            written += 1;
+        }
+    }
+    return written;
 }
 
 const test_actions = [_]ipc.Action{
@@ -295,6 +307,14 @@ test "key spans stay inside the text when the buffer truncates" {
     for (rendered.key_spans[0..rendered.span_count]) |span| {
         try std.testing.expect(span.location + span.length <= total);
     }
+}
+
+test "render shows U+FFFD for a NUL in an action label" {
+    var buf: [256]u8 = undefined;
+    const built = hint(.{ .action = "a\x00b" });
+    const rendered = render(&buf, &built);
+    try std.testing.expectEqualStrings("\u{21b5} a\u{FFFD}b", rendered.text);
+    try std.testing.expect(std.mem.indexOfScalar(u8, rendered.text, 0) == null);
 }
 
 test "render into an empty buffer is empty, not a panic" {
