@@ -65,7 +65,12 @@ checks, 2,800 mutated IPC payloads through `handleIpcPayload`/`applyDrained`,
 300 random-byte cache round-trips, 2,000x5 search invariant iterations,
 highlight range validity over curated labels/queries, fold table verified
 against Unicode data, and the search bench (all cases under the 250 ms
-budget on this host).
+budget on this host). Terminal changes also passed a 9-case pty end-to-end
+run (Debug scratch binary): Enter/End/Home/PageDown/Ctrl+L picks,
+auto-accept singleton and restored-query behavior, cache restore+save.
+The same binary built ReleaseSafe panics in `tcgetattr` on this Linux host
+- the pre-round code does too, so it is a zig 0.17.1/Linux artifact, not a
+regression; macOS remains the place to re-verify with `just check`.
 
 Below the cutline:
 
