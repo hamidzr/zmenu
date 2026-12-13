@@ -86,9 +86,28 @@ pub const State = struct {
             .prompt_buf = undefined,
         };
         const text = spec.prompt();
-        var len = @min(text.len, prompt_cap);
-        while (len > 0 and len < text.len and text[len] & 0xC0 == 0x80) len -= 1;
-        @memcpy(next.prompt_buf[0..len], text[0..len]);
+        // copy with NUL bytes shown as U+FFFD: the prompt reaches AppKit as a
+        // C string, so an embedded NUL would end it early
+        var len: usize = 0;
+        for (text) |byte| {
+            if (byte == 0) {
+                if (len + 3 > prompt_cap) break;
+                @memcpy(next.prompt_buf[len..][0..3], "\u{FFFD}");
+                len += 3;
+            } else {
+                if (len >= prompt_cap) break;
+                next.prompt_buf[len] = byte;
+                len += 1;
+            }
+        }
+        // a cut inside a multi-byte sequence drops the partial character
+        var lead_end = len;
+        while (lead_end > 0 and next.prompt_buf[lead_end - 1] & 0xC0 == 0x80) lead_end -= 1;
+        if (lead_end > 0) {
+            const lead_at = lead_end - 1;
+            const seq_len = std.unicode.utf8ByteSequenceLength(next.prompt_buf[lead_at]) catch 1;
+            if (lead_at + seq_len > len) len = lead_at;
+        }
         next.prompt_buf[len] = 0;
         next.prompt_len = len;
         self.pending = next;
@@ -214,6 +233,14 @@ test "template rows with different arguments are different rows" {
     try std.testing.expect(keyOf("g", "weather") != keyOf("g", "news"));
     try std.testing.expect(keyOf("g", null) != keyOf("g", ""));
     try std.testing.expectEqual(keyOf("x", null), keyOf("x", null));
+}
+
+test "a prompt with embedded NUL shows U+FFFD instead of ending early" {
+    var state = State{};
+    _ = state.request(1, .{}, .{ .text = "press\x00now" }, 0);
+    const shown = state.promptFor(1).?;
+    try std.testing.expectEqualStrings("press\u{FFFD}now", shown);
+    try std.testing.expect(std.mem.indexOfScalar(u8, shown, 0) == null);
 }
 
 test "a long prompt is cut on a character boundary" {
