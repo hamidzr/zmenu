@@ -150,6 +150,7 @@ pub fn defaultConfigText(allocator: std.mem.Allocator, menu_id: [:0]const u8) ![
         \\accept_custom_selection: {}
         \\numeric_selection_mode: {s}
         \\show_icons: {}
+        \\limit: {d}
         \\min_width: {d}
         \\min_height: {d}
         \\max_width: {d}
@@ -187,6 +188,7 @@ pub fn defaultConfigText(allocator: std.mem.Allocator, menu_id: [:0]const u8) ![
             defaults.accept_custom_selection,
             @tagName(defaults.numeric_selection_mode),
             defaults.show_icons,
+            defaults.search.limit,
             @as(i64, @intFromFloat(defaults.window_width)),
             @as(i64, @intFromFloat(defaults.window_height)),
             @as(i64, @intFromFloat(defaults.max_width)),
@@ -580,6 +582,9 @@ test "--init-config text loads back as the defaults" {
     const allocator = arena.allocator();
     var config = appconfig.defaults();
     var diag: parse.Diag = .{};
-    try applyConfigContents(allocator, &config, &diag, try defaultConfigText(allocator, ""));
+    const text = try defaultConfigText(allocator, "");
+    // every key the file layer accepts is in the template, limit included
+    try std.testing.expect(std.mem.indexOf(u8, text, "limit: 0") != null);
+    try applyConfigContents(allocator, &config, &diag, text);
     try std.testing.expectEqualDeep(appconfig.defaults(), config);
 }
