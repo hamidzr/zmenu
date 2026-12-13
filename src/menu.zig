@@ -100,9 +100,11 @@ fn trimLineEnding(line: []const u8) []const u8 {
     return line;
 }
 
-/// a label copy safe to hand AppKit as a C string: an embedded NUL byte
-/// (binary stdin, an IPC `\u0000`) becomes U+FFFD instead of ending the
-/// text early. UTF-16 spans are unaffected, both count as one unit.
+/// a copy safe to hand AppKit as a C string: an embedded NUL byte becomes
+/// U+FFFD instead of ending the text early. UTF-16 spans are unaffected,
+/// both count as one unit. For display-only text (subtitle, detail, panel
+/// placeholder) - never for a label, which accepting prints to stdout raw
+/// and whose drawing substitutes at draw time (row_text.compose).
 pub fn dupeDrawnLabelZ(allocator: std.mem.Allocator, text: []const u8) ![:0]const u8 {
     if (std.mem.indexOfScalar(u8, text, 0) == null) return allocator.dupeSentinel(u8, text, 0);
     var out = std.ArrayList(u8).empty;
@@ -121,7 +123,7 @@ pub fn parseItem(allocator: std.mem.Allocator, line: []const u8, index: usize) !
     const label = trimLineEnding(line);
     if (label.len == 0) return error.EmptyLabel;
 
-    const label_z = try dupeDrawnLabelZ(allocator, label);
+    const label_z = try allocator.dupeSentinel(u8, label, 0);
     return .{ .label = label_z, .index = index, .icon = null, .ipc_payload = null };
 }
 
@@ -702,10 +704,12 @@ fn testItems(allocator: std.mem.Allocator, labels: []const [:0]const u8) ![]Menu
     return items;
 }
 
-test "stdin parseItem shows U+FFFD for a NUL byte in the label" {
+test "stdin parseItem keeps a NUL byte in the label raw for stdout" {
+    // drawing substitutes U+FFFD (row_text.compose, terminal printable);
+    // the label itself is what accepting prints, so it stays raw
     const item = try parseItem(std.testing.allocator, "a\x00b", 0);
     defer std.testing.allocator.free(item.label);
-    try std.testing.expectEqualStrings("a\u{FFFD}b", item.label);
+    try std.testing.expectEqualStrings("a\x00b", item.label);
 }
 
 test "readItems errors explain what to do" {

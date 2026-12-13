@@ -5,9 +5,9 @@
 const std = @import("std");
 
 /// `text` with `{q}` replaced by `query` and `{result}` by `result`. Without a
-/// result `{result}` stays as typed. NUL-terminated for AppKit; embedded NUL
-/// bytes (from an IPC label or query) become U+FFFD so the string does not
-/// end early when AppKit reads it as a C string, as `row_text.compose` does.
+/// result `{result}` stays as typed. NUL-terminated for AppKit. Bytes stay
+/// raw (embedded NULs included): accepting prints this text, and drawing
+/// substitutes at draw time (row_text.compose).
 pub fn expand(allocator: std.mem.Allocator, text: []const u8, query: []const u8, result: ?[]const u8) std.mem.Allocator.Error![:0]u8 {
     var out = std.ArrayList(u8).empty;
     errdefer out.deinit(allocator);
@@ -15,27 +15,17 @@ pub fn expand(allocator: std.mem.Allocator, text: []const u8, query: []const u8,
     var rest = text;
     while (rest.len > 0) {
         if (std.mem.startsWith(u8, rest, "{q}")) {
-            try appendDrawn(allocator, &out, query);
+            try out.appendSlice(allocator, query);
             rest = rest["{q}".len..];
         } else if (result != null and std.mem.startsWith(u8, rest, "{result}")) {
-            try appendDrawn(allocator, &out, result.?);
+            try out.appendSlice(allocator, result.?);
             rest = rest["{result}".len..];
         } else {
-            try appendDrawn(allocator, &out, rest[0..1]);
+            try out.append(allocator, rest[0]);
             rest = rest[1..];
         }
     }
     return out.toOwnedSliceSentinel(allocator, 0);
-}
-
-fn appendDrawn(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) std.mem.Allocator.Error!void {
-    var rest = text;
-    while (std.mem.indexOfScalar(u8, rest, 0)) |nul| {
-        try out.appendSlice(allocator, rest[0..nul]);
-        try out.appendSlice(allocator, "\u{FFFD}");
-        rest = rest[nul + 1 ..];
-    }
-    try out.appendSlice(allocator, rest);
 }
 
 /// The query after `prefix` (leading spaces trimmed) when the query starts with
@@ -71,9 +61,11 @@ test "expand leaves other braces and a missing result alone" {
     try expectExpand("café {q}", "naïve", null, "café naïve");
 }
 
-test "expand replaces embedded NUL bytes so the C string does not end early" {
-    try expectExpand("a\x00b {q}", "x\x00y", "r\x00z", "a\u{FFFD}b x\u{FFFD}y");
-    try expectExpand("{result}", "q", "1\x002", "1\u{FFFD}2");
+test "expand keeps embedded NUL bytes raw for the accept output" {
+    // expanded labels are printed on accept in classic/follow modes, so the
+    // text stays raw here; drawing substitutes (row_text.compose)
+    try expectExpand("a\x00b {q}", "x\x00y", "r\x00z", "a\x00b x\x00y");
+    try expectExpand("{result}", "q", "1\x002", "1\x002");
 }
 
 test "prefix remainder trims leading spaces only" {

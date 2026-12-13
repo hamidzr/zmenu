@@ -79,7 +79,9 @@ pub const Panel = struct {
         self.arg = if (expanded) |e| try arena.dupe(u8, e.arg) else null;
         self.result = if (expanded) |e| if (e.result) |text| try arena.dupe(u8, text) else null else null;
         self.label = try arena.dupeSentinel(u8, row_label, 0);
-        self.placeholder = try std.fmt.allocPrintSentinel(arena, "Actions for {s}", .{row_label}, 0);
+        // the placeholder is display-only text handed to AppKit as a C string
+        const drawn_label = try menu.dupeDrawnLabelZ(arena, row_label);
+        self.placeholder = try std.fmt.allocPrintSentinel(arena, "Actions for {s}", .{drawn_label}, 0);
         self.saved_query = try arena.dupeSentinel(u8, saved.query, 0);
         self.saved_selected = saved.selected;
         self.saved_scroll_y = saved.scroll_y;
@@ -291,6 +293,17 @@ test "held output carries the saved query and the chosen mods" {
     try std.testing.expectEqualStrings("win:1", parsed.object.get("id").?.string);
     try std.testing.expectEqualStrings("gm", parsed.object.get("query").?.string);
     try std.testing.expectEqualStrings("cmd", parsed.object.get("mods").?.string);
+}
+
+test "panel placeholder substitutes NUL but the held label stays raw" {
+    const allocator = std.testing.allocator;
+    var scratch = std.heap.ArenaAllocator.init(allocator);
+    defer scratch.deinit();
+    const item = try windowItem(scratch.allocator());
+    const panel = try Panel.create(allocator, item, "a\x00b", null, .{ .query = "", .selected = 0, .scroll_y = 0 });
+    defer panel.destroy();
+    try std.testing.expectEqualStrings("Actions for a\u{FFFD}b", panel.placeholder);
+    try std.testing.expectEqualStrings("a\x00b", panel.held().label);
 }
 
 test "an item without actions has no panel" {

@@ -326,8 +326,8 @@ fn templateOf(item: ipc.Item) menu.Template {
     return .none;
 }
 
-/// subtitle and detail reach AppKit as C strings (the detail directly), so
-/// they go through the same NUL substitution as labels (menu.dupeDrawnLabelZ)
+/// subtitle and detail are display-only (never printed on accept), so they
+/// get the NUL substitution (menu.dupeDrawnLabelZ); labels stay raw
 fn dupeOptionalZ(allocator: std.mem.Allocator, text: ?[]const u8) !?[:0]const u8 {
     const value = text orelse return null;
     if (value.len == 0) return null;
@@ -352,7 +352,7 @@ fn buildMenuItem(allocator: std.mem.Allocator, payload: []const u8) !menu.MenuIt
     if (label.len == 0) return error.EmptyLabel;
 
     return .{
-        .label = try menu.dupeDrawnLabelZ(allocator, label),
+        .label = try allocator.dupeSentinel(u8, label, 0),
         .index = 0,
         .icon = if (item.icon) |path| try allocator.dupeSentinel(u8, path, 0) else null,
         .ipc_payload = try allocator.dupe(u8, payload),
@@ -750,11 +750,11 @@ test "menuItemFromIpc shows NUL in subtitle and detail as U+FFFD" {
     try std.testing.expectEqualStrings("d\u{FFFD}e", item.detail.?);
 }
 
-test "menuItemFromIpc shows U+FFFD for NUL in the label, payload stays raw" {
+test "menuItemFromIpc keeps the label raw (accept prints it), payload raw too" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const item = menuItemFromIpc(arena.allocator(), "{\"label\":\"a\\u0000b\"}").?;
-    try std.testing.expectEqualStrings("a\u{FFFD}b", item.label);
+    try std.testing.expectEqualStrings("a\x00b", item.label);
     try std.testing.expect(std.mem.indexOf(u8, item.ipc_payload.?, "\\u0000") != null);
 }
 

@@ -193,8 +193,8 @@ fn usage() void {
 
 const usage_text =
     \\zmenuctl usage:
-    \\  zmenuctl [--menu-id <id>] [--socket <path>] [--stdin] <set|append|prepend> [items...]
-    \\  zmenuctl [--menu-id <id>] [--socket <path>] --json    send one raw protocol message from stdin
+    \\  zmenuctl [--menu-id <id>|--menu-id=<id>] [--socket <path>|--socket=<path>] [--stdin] <set|append|prepend> [items...]
+    \\  zmenuctl [--menu-id <id>|--menu-id=<id>] [--socket <path>|--socket=<path>] --json    send one raw protocol message from stdin
     \\  zmenuctl --version
     \\
     \\Examples:

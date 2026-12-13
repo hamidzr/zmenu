@@ -790,6 +790,13 @@ test "Session auto-accepts a singleton from a typed query and saves cache on acc
     try std.testing.expectEqualStrings("alpha", loaded.last_selection);
 }
 
+test "Session pick prints the raw label bytes, NUL included" {
+    const allocator = std.testing.allocator;
+    var ui = try testSession(allocator, &.{"a\x00b"}, appconfig.defaults());
+    defer ui.deinit(allocator);
+    try std.testing.expectEqualStrings("a\x00b", ui.pick(allocator).?);
+}
+
 test "Session with no rows ignores arrows and has nothing to accept" {
     const allocator = std.testing.allocator;
     var ui = try testSession(allocator, &.{}, appconfig.defaults());

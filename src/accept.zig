@@ -254,6 +254,35 @@ test "mods are output in canonical order and omitted when empty" {
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, combo.output.output, "\"mods\""));
 }
 
+test "classic accept prints the raw label bytes, NUL included" {
+    const allocator = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const items = try allocator.alloc(menu.MenuItem, 1);
+    items[0] = .{ .label = "a\x00b", .index = 0, .icon = null };
+    var model = try menu.Model.init(allocator, items, false);
+    defer model.deinit(allocator);
+    model.applyFilter("", .{});
+    const out = decide(arena.allocator(), &model, false, true, "", .{});
+    try std.testing.expectEqualStrings("a\x00b", out.output.label);
+    try std.testing.expectEqualStrings("a\x00b", out.output.output);
+}
+
+test "classic accept of a template row prints the raw expanded label" {
+    const allocator = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const items = try allocator.alloc(menu.MenuItem, 1);
+    items[0] = .{ .label = "x\x00{q}", .index = 0, .icon = null, .template = .prefix, .template_prefix = "g " };
+    var model = try menu.Model.init(allocator, items, false);
+    defer model.deinit(allocator);
+    model.applyFilter("g a\x00b", .{});
+    try std.testing.expectEqual(@as(usize, 1), model.rowCount());
+    const out = decide(arena.allocator(), &model, false, true, "g a\x00b", .{});
+    try std.testing.expectEqualStrings("x\x00a\x00b", out.output.label);
+    try std.testing.expectEqualStrings("x\x00a\x00b", out.output.output);
+}
+
 test "a held item prints its own payload with the saved query, mods, arg and result" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
