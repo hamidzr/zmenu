@@ -326,23 +326,12 @@ fn templateOf(item: ipc.Item) menu.Template {
     return .none;
 }
 
-/// subtitle and detail reach AppKit as C strings (the detail directly);
-/// an embedded NUL becomes U+FFFD so the text does not end early. UTF-16
-/// spans are unchanged: both count as one unit (see row_text).
+/// subtitle and detail reach AppKit as C strings (the detail directly), so
+/// they go through the same NUL substitution as labels (menu.dupeDrawnLabelZ)
 fn dupeOptionalZ(allocator: std.mem.Allocator, text: ?[]const u8) !?[:0]const u8 {
     const value = text orelse return null;
     if (value.len == 0) return null;
-    if (std.mem.indexOfScalar(u8, value, 0) == null) return try allocator.dupeSentinel(u8, value, 0);
-    var out = std.ArrayList(u8).empty;
-    errdefer out.deinit(allocator);
-    var rest = value;
-    while (std.mem.indexOfScalar(u8, rest, 0)) |nul| {
-        try out.appendSlice(allocator, rest[0..nul]);
-        try out.appendSlice(allocator, "\u{FFFD}");
-        rest = rest[nul + 1 ..];
-    }
-    try out.appendSlice(allocator, rest);
-    const owned: [:0]const u8 = try out.toOwnedSliceSentinel(allocator, 0);
+    const owned: [:0]const u8 = try menu.dupeDrawnLabelZ(allocator, value);
     return owned;
 }
 
@@ -363,7 +352,7 @@ fn buildMenuItem(allocator: std.mem.Allocator, payload: []const u8) !menu.MenuIt
     if (label.len == 0) return error.EmptyLabel;
 
     return .{
-        .label = try allocator.dupeSentinel(u8, label, 0),
+        .label = try menu.dupeDrawnLabelZ(allocator, label),
         .index = 0,
         .icon = if (item.icon) |path| try allocator.dupeSentinel(u8, path, 0) else null,
         .ipc_payload = try allocator.dupe(u8, payload),
@@ -759,6 +748,14 @@ test "menuItemFromIpc shows NUL in subtitle and detail as U+FFFD" {
     const item = menuItemFromIpc(arena.allocator(), "{\"label\":\"A\",\"subtitle\":\"x\\u0000y\",\"detail\":\"d\\u0000e\"}").?;
     try std.testing.expectEqualStrings("x\u{FFFD}y", item.subtitle.?);
     try std.testing.expectEqualStrings("d\u{FFFD}e", item.detail.?);
+}
+
+test "menuItemFromIpc shows U+FFFD for NUL in the label, payload stays raw" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const item = menuItemFromIpc(arena.allocator(), "{\"label\":\"a\\u0000b\"}").?;
+    try std.testing.expectEqualStrings("a\u{FFFD}b", item.label);
+    try std.testing.expect(std.mem.indexOf(u8, item.ipc_payload.?, "\\u0000") != null);
 }
 
 test "menuItemFromIpc picks the template kind" {

@@ -100,11 +100,28 @@ fn trimLineEnding(line: []const u8) []const u8 {
     return line;
 }
 
+/// a label copy safe to hand AppKit as a C string: an embedded NUL byte
+/// (binary stdin, an IPC `\u0000`) becomes U+FFFD instead of ending the
+/// text early. UTF-16 spans are unaffected, both count as one unit.
+pub fn dupeDrawnLabelZ(allocator: std.mem.Allocator, text: []const u8) ![:0]const u8 {
+    if (std.mem.indexOfScalar(u8, text, 0) == null) return allocator.dupeSentinel(u8, text, 0);
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    var rest = text;
+    while (std.mem.indexOfScalar(u8, rest, 0)) |nul| {
+        try out.appendSlice(allocator, rest[0..nul]);
+        try out.appendSlice(allocator, "\u{FFFD}");
+        rest = rest[nul + 1 ..];
+    }
+    try out.appendSlice(allocator, rest);
+    return out.toOwnedSliceSentinel(allocator, 0);
+}
+
 pub fn parseItem(allocator: std.mem.Allocator, line: []const u8, index: usize) !MenuItem {
     const label = trimLineEnding(line);
     if (label.len == 0) return error.EmptyLabel;
 
-    const label_z = try allocator.dupeSentinel(u8, label, 0);
+    const label_z = try dupeDrawnLabelZ(allocator, label);
     return .{ .label = label_z, .index = index, .icon = null, .ipc_payload = null };
 }
 
@@ -683,6 +700,12 @@ fn testItems(allocator: std.mem.Allocator, labels: []const [:0]const u8) ![]Menu
     const items = try allocator.alloc(MenuItem, labels.len);
     for (labels, 0..) |label, idx| items[idx] = .{ .label = label, .index = idx, .icon = null };
     return items;
+}
+
+test "stdin parseItem shows U+FFFD for a NUL byte in the label" {
+    const item = try parseItem(std.testing.allocator, "a\x00b", 0);
+    defer std.testing.allocator.free(item.label);
+    try std.testing.expectEqualStrings("a\u{FFFD}b", item.label);
 }
 
 test "readItems errors explain what to do" {
