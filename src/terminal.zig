@@ -77,6 +77,16 @@ pub const Key = union(enum) {
     enter,
     backspace,
     cancel,
+    /// Ctrl+L: clear the query (as in the GUI)
+    clear_query,
+    /// first row
+    home,
+    /// last row
+    end,
+    /// one window of rows up, clamped
+    page_up,
+    /// one window of rows down, clamped
+    page_down,
     /// a byte or sequence with no binding
     none,
 };
@@ -88,7 +98,8 @@ const csi_max_len: usize = 16;
 
 /// Reads one key from `source`, which has `byte() !u8`, `byteWithin(ms) !?u8`
 /// (null when nothing arrived in time) and `unread(u8)` for one byte read ahead. Arrows, Tab, Shift-Tab and Ctrl-N/P
-/// move; a bare Esc (nothing following within the timeout) or Ctrl-C cancels.
+/// move; Home, End and PageUp/PageDown jump; Ctrl+L clears the query; a bare
+/// Esc (nothing following within the timeout) or Ctrl-C cancels.
 /// UTF-8 sequences arrive as one `.char`; invalid or truncated ones are `.none`.
 pub fn decodeKey(source: anytype) !Key {
     const ch = try source.byte();
@@ -96,6 +107,7 @@ pub fn decodeKey(source: anytype) !Key {
         '\r', '\n' => .enter,
         127, 8 => .backspace,
         3 => .cancel,
+        12 => .clear_query,
         '\t', 14 => .down,
         16 => .up,
         0x1b => decodeEscape(source),
@@ -128,23 +140,62 @@ fn decodeEscape(source: anytype) !Key {
     switch (next) {
         // Esc Esc: the second press is not the start of a sequence
         0x1b => return .cancel,
-        // SS3 arrows (application cursor mode)
+        // SS3 arrows (application cursor mode) and Home/End
         'O' => {
             const final = try source.byteWithin(escape_timeout_ms) orelse return .none;
-            return arrowKey(final);
+            return switch (final) {
+                'H' => .home,
+                'F' => .end,
+                else => arrowKey(final),
+            };
         },
         // CSI: parameter and intermediate bytes, then one final byte in 0x40..0x7e
-        '[' => {
-            var len: usize = 0;
-            while (len < csi_max_len) : (len += 1) {
-                const b = try source.byteWithin(escape_timeout_ms) orelse return .none;
-                if (b >= 0x40 and b <= 0x7e) return if (b == 'Z') .up else arrowKey(b);
-            }
-            return .none;
-        },
+        '[' => return decodeCsi(source),
         // Alt+key and anything else: no binding
         else => return .none,
     }
+}
+
+/// parameter bytes kept for the `~` keys (Home/End/PageUp/PageDown/Delete);
+/// more than this and the sequence is unbound
+const csi_params_max: usize = 8;
+
+fn decodeCsi(source: anytype) !Key {
+    var params_buf: [csi_params_max]u8 = undefined;
+    var params_len: usize = 0;
+    var len: usize = 0;
+    while (len < csi_max_len) : (len += 1) {
+        const b = try source.byteWithin(escape_timeout_ms) orelse return .none;
+        if (b >= 0x40 and b <= 0x7e) {
+            const params = params_buf[0..params_len];
+            return switch (b) {
+                'Z' => if (params.len == 0) .up else .none,
+                'H' => if (params.len == 0 or std.mem.eql(u8, params, "1")) .home else .none,
+                'F' => if (params.len == 0 or std.mem.eql(u8, params, "1")) .end else .none,
+                '~' => tildeKey(params),
+                else => arrowKey(b),
+            };
+        }
+        if (b >= 0x30 and b <= 0x3f) {
+            // parameter byte; overflow just makes the sequence unbound
+            if (params_len < params_buf.len) {
+                params_buf[params_len] = b;
+                params_len += 1;
+            } else {
+                params_len = params_buf.len + 1;
+            }
+        }
+    }
+    return .none;
+}
+
+/// plain `5~`/`6~` page, `1~`/`7~` Home, `4~`/`8~` End; modified or other keys unbound
+fn tildeKey(params: []const u8) Key {
+    if (std.mem.eql(u8, params, "5")) return .page_up;
+    if (std.mem.eql(u8, params, "6")) return .page_down;
+    if (std.mem.eql(u8, params, "1") or std.mem.eql(u8, params, "7")) return .home;
+    if (std.mem.eql(u8, params, "4") or std.mem.eql(u8, params, "8")) return .end;
+    return .none;
 }
 
 fn arrowKey(final: u8) Key {
@@ -211,6 +262,8 @@ pub const Session = struct {
     search: search.Options,
     numeric_selection_mode: appconfig.NumericSelectionMode,
     accept_custom_selection: bool,
+    /// rows per PageUp/PageDown; render() refreshes it to the drawn window
+    page_size: usize = 10,
 
     pub const Step = enum { idle, redraw, accept, cancel };
 
@@ -254,6 +307,24 @@ pub const Session = struct {
             .up, .down => {
                 if (self.model.rowCount() == 0) return .idle;
                 self.model.moveSelection(if (key == .up) -1 else 1);
+                return .redraw;
+            },
+            .home, .end, .page_up, .page_down => {
+                if (self.model.rowCount() == 0) return .idle;
+                const page: isize = @intCast(@min(self.page_size, 1000));
+                switch (key) {
+                    .home => self.model.selectFirst(),
+                    .end => self.model.selectLast(),
+                    .page_up => self.model.moveSelectionClamped(-page),
+                    .page_down => self.model.moveSelectionClamped(page),
+                    else => unreachable,
+                }
+                return .redraw;
+            },
+            .clear_query => {
+                if (self.query.items.len == 0) return .idle;
+                self.query.clearRetainingCapacity();
+                self.refilter();
                 return .redraw;
             },
             .backspace => {
@@ -338,6 +409,7 @@ fn render(tty: *std.Io.File, prompt: [:0]const u8, ui: *Session) !void {
     const count = ui.model.rowCount();
     // header and rules take four lines; the rest shows the rows around the selection
     const visible = @max(1, ttyRows(tty.handle) -| 4);
+    ui.page_size = @min(visible, 1000);
     const first = windowStart(selected, count, visible);
     for (first..@min(count, first + visible)) |row| {
         const marker = if (selected == row) "> " else "  ";
@@ -458,6 +530,17 @@ test "decodeKey reads arrows instead of typing them" {
     try expectKeys("a\r\x7f", &.{ .{ .char = 'a' }, .enter, .backspace });
 }
 
+test "decodeKey reads Ctrl+L, Home, End and PageUp/PageDown" {
+    // Ctrl+L clears the query, like the GUI
+    try expectKeys("\x0c", &.{.clear_query});
+    // CSI 1~/4~/7~/8~ and H/F are Home/End; modified forms do nothing
+    try expectKeys("\x1b[1~\x1b[4~\x1b[7~\x1b[8~\x1b[H\x1b[F", &.{ .home, .end, .home, .end, .home, .end });
+    try expectKeys("\x1bOH\x1bOF", &.{ .home, .end });
+    try expectKeys("\x1b[5~\x1b[6~\x1b[1;5H", &.{ .page_up, .page_down, .none });
+    // Delete/Insert and other tilde keys have no binding (append-only query)
+    try expectKeys("\x1b[3~\x1b[2~\x1b[200~", &.{ .none, .none, .none });
+}
+
 test "decodeKey cancels on a bare Esc and Ctrl-C" {
     try expectKeys("\x1b", &.{.cancel});
     try expectKeys("\x1b\xffa", &.{ .cancel, .{ .char = 'a' } });
@@ -565,6 +648,46 @@ test "Session backspace, initial query and custom selection" {
     try std.testing.expectEqualStrings("Alpha", ui.pick(allocator).?);
     try typeText(&ui, allocator, "ET");
     try std.testing.expectEqualStrings("beta", ui.pick(allocator).?);
+}
+
+test "Session Home, End, PageUp/Down and Ctrl+L mirror the GUI keys" {
+    const allocator = std.testing.allocator;
+    const labels = [_][:0]const u8{ "r1", "r2", "r3", "r4", "r5", "r6" };
+    var ui = try testSession(allocator, &labels, appconfig.defaults());
+    defer ui.deinit(allocator);
+    ui.page_size = 2;
+
+    _ = try ui.handle(allocator, .end);
+    try std.testing.expectEqualStrings("r6", ui.pick(allocator).?);
+    _ = try ui.handle(allocator, .page_up);
+    try std.testing.expectEqualStrings("r4", ui.pick(allocator).?);
+    _ = try ui.handle(allocator, .page_up);
+    _ = try ui.handle(allocator, .page_up);
+    // clamped at the first row, like the GUI page moves
+    try std.testing.expectEqualStrings("r1", ui.pick(allocator).?);
+    try std.testing.expect(ui.model.moved);
+    _ = try ui.handle(allocator, .home);
+    try std.testing.expectEqual(@as(isize, 0), ui.model.selected);
+    _ = try ui.handle(allocator, .page_down);
+    try std.testing.expectEqualStrings("r3", ui.pick(allocator).?);
+
+    // Ctrl+L clears the query and re-filters; on an empty query it idles
+    try typeText(&ui, allocator, "r");
+    try std.testing.expectEqual(Session.Step.redraw, try ui.handle(allocator, .clear_query));
+    try std.testing.expectEqualStrings("", ui.query.items);
+    try std.testing.expectEqual(@as(usize, 6), ui.model.rowCount());
+    try std.testing.expectEqual(Session.Step.idle, try ui.handle(allocator, .clear_query));
+    try std.testing.expectEqual(Session.Step.idle, try ui.handle(allocator, .clear_query));
+}
+
+test "Session paging keys idle on an empty list" {
+    const allocator = std.testing.allocator;
+    var ui = try testSession(allocator, &.{}, appconfig.defaults());
+    defer ui.deinit(allocator);
+    for ([_]Key{ .home, .end, .page_up, .page_down }) |key| {
+        try std.testing.expectEqual(Session.Step.idle, try ui.handle(allocator, key));
+    }
+    try std.testing.expect(!ui.model.moved);
 }
 
 test "Session with no rows ignores arrows and has nothing to accept" {

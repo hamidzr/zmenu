@@ -160,7 +160,7 @@ Example stdout:
 - Numeric selection defaults to `numeric_selection_mode: auto`. In the GUI it always shows Cmd+1..9 hints on the first nine rows; in terminal mode (plain digits) it enables them only when results are `<= 9` and the query does not end in a digit.
 - Set `numeric_selection_mode: on` to always enable numeric shortcuts, or `off` to always disable them.
 - `no_numeric_selection` and `GMENU_NO_NUMERIC_SELECTION` are still supported as legacy on/off aliases.
-- Terminal mode (`--terminal`) filters and ranks like the GUI (`--search-method`). Up/Down, Tab/Shift-Tab and Ctrl-N/P move the selection, Enter accepts it, digits pick a hinted row, and Esc or Ctrl-C cancels (exit 2).
+- Terminal mode (`--terminal`) filters and ranks like the GUI (`--search-method`). Up/Down, Tab/Shift-Tab and Ctrl-N/P move the selection, Home/End and PageUp/PageDown jump (clamped), Enter accepts it, digits pick a hinted row, Ctrl+L clears the query, and Esc or Ctrl-C cancels (exit 2).
 
 ## Development
 
