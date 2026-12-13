@@ -15,7 +15,8 @@ search-bench under budget on this host. Above the cutline, in rank order:
    PageUp/PageDown all decoded to `.none` while the GUI documents them, so
    a long terminal query could only be erased one char at a time. Evidence:
    `decodeKey` in `src/terminal.zig` had no byte-12 or CSI `5~`/`6~`/`H`/`F`
-   handling. Done in `0c11611`.
+   handling. Done in `0c11611` (plus follow-up `0e0a1e5`: CSI parameter
+   overflow past the kept bytes panicked slicing the buffer).
 2. **Config line with a known key but no colon was silently ignored**
    (reliability). `title Menu` did nothing (round 1 below-cutline #10).
    Now only lines starting with a known key (snake or camel) error with
@@ -44,7 +45,7 @@ search-bench under budget on this host. Above the cutline, in rank order:
    streaming flags** (reliability). Terminal mode won dispatch in `main.zig`
    and then read classic stdin, so `--ipc-only --terminal` produced the
    unpiped-stdin error. The combination now fails at config parse with one
-   line naming both modes. Done in `f32372e`.
+   line naming both modes. Done in `f32372e` (message-prefix nit in `d678ae3`).
 9. **Terminal mode ignored the query cache and `--auto-accept`** (reliability).
    `Session` used only the flag initial query, never restored or saved the
    cache, and had no auto-accept. Restore/save now mirror the GUI, including
