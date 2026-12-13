@@ -24,10 +24,18 @@ pub fn main(init: std.process.Init) !void {
             menu_id = args[i];
             continue;
         }
+        if (std.mem.startsWith(u8, arg, "--menu-id=")) {
+            menu_id = arg["--menu-id=".len..];
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--socket")) {
             i += 1;
             if (i >= args.len) usageError("--socket needs a value", .{});
             socket_override = args[i];
+            continue;
+        }
+        if (std.mem.startsWith(u8, arg, "--socket=")) {
+            socket_override = arg["--socket=".len..];
             continue;
         }
         if (std.mem.eql(u8, arg, "--stdin")) {
@@ -81,6 +89,12 @@ pub fn main(init: std.process.Init) !void {
     defer items.deinit(allocator);
 
     if (read_stdin) {
+        // argv items alongside --stdin were silently dropped; say so instead
+        for (item_args) |arg| {
+            if (arg.len > 0 and !std.mem.eql(u8, arg, "--stdin")) {
+                fail("items on the command line cannot be mixed with --stdin; pass items on stdin only", .{});
+            }
+        }
         try readItemsFromStdin(allocator, &items);
     } else {
         for (item_args) |arg| {
