@@ -42,6 +42,8 @@ pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args, diag: *D
     try config_file.loadConfigFile(allocator, config_menu_id, &config, diag);
     try env.applyEnv(allocator, &config, diag);
     try args.applyArgs(allocator, argv, &config, diag);
+    // not one flag's fault: clear the last arg's diag so the message stands alone
+    diag.set("", null);
     try parse_mod.validateModes(&config);
 
     return config;
