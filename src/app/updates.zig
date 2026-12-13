@@ -326,10 +326,24 @@ fn templateOf(item: ipc.Item) menu.Template {
     return .none;
 }
 
+/// subtitle and detail reach AppKit as C strings (the detail directly);
+/// an embedded NUL becomes U+FFFD so the text does not end early. UTF-16
+/// spans are unchanged: both count as one unit (see row_text).
 fn dupeOptionalZ(allocator: std.mem.Allocator, text: ?[]const u8) !?[:0]const u8 {
     const value = text orelse return null;
     if (value.len == 0) return null;
-    return try allocator.dupeSentinel(u8, value, 0);
+    if (std.mem.indexOfScalar(u8, value, 0) == null) return try allocator.dupeSentinel(u8, value, 0);
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    var rest = value;
+    while (std.mem.indexOfScalar(u8, rest, 0)) |nul| {
+        try out.appendSlice(allocator, rest[0..nul]);
+        try out.appendSlice(allocator, "\u{FFFD}");
+        rest = rest[nul + 1 ..];
+    }
+    try out.appendSlice(allocator, rest);
+    const owned: [:0]const u8 = try out.toOwnedSliceSentinel(allocator, 0);
+    return owned;
 }
 
 /// Builds a menu item from one item's JSON. Everything the item keeps is
@@ -737,6 +751,14 @@ test "menuItemFromIpc reads the v3 fields" {
     // empty strings count as absent for the displayed fields
     const empty = menuItemFromIpc(allocator, "{\"label\":\"A\",\"subtitle\":\"\",\"detail\":\"\"}").?;
     try std.testing.expect(empty.subtitle == null and empty.detail == null);
+}
+
+test "menuItemFromIpc shows NUL in subtitle and detail as U+FFFD" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const item = menuItemFromIpc(arena.allocator(), "{\"label\":\"A\",\"subtitle\":\"x\\u0000y\",\"detail\":\"d\\u0000e\"}").?;
+    try std.testing.expectEqualStrings("x\u{FFFD}y", item.subtitle.?);
+    try std.testing.expectEqualStrings("d\u{FFFD}e", item.detail.?);
 }
 
 test "menuItemFromIpc picks the template kind" {
