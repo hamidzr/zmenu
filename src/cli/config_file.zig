@@ -83,7 +83,19 @@ fn applyConfigContents(allocator: std.mem.Allocator, config: *appconfig.Config, 
         trimmed = std.mem.trim(u8, stripComment(trimmed), " \t");
         if (trimmed.len == 0) continue;
 
-        const colon = std.mem.indexOfScalar(u8, trimmed, ':') orelse continue;
+        const colon = std.mem.indexOfScalar(u8, trimmed, ':') orelse {
+            // a known key with no colon is a typo (`title Menu`), not stray
+            // text: name the line instead of silently ignoring it. Lines
+            // starting with anything else stay forgiving for old files.
+            const first_word_end = std.mem.indexOfAny(u8, trimmed, " \t") orelse trimmed.len;
+            const first_word = trimmed[0..first_word_end];
+            if (canonicalKeyIndex(first_word) != null) {
+                diag.line = line_no;
+                diag.set(first_word, trimmed);
+                return error.MissingColon;
+            }
+            continue;
+        };
         const key = std.mem.trim(u8, trimmed[0..colon], " \t");
         var value = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
         value = stripQuotes(value);
@@ -469,6 +481,24 @@ test "bad config values name the key, value and line" {
     try std.testing.expectError(error.InvalidConfigKey, applyConfigContents(arena.allocator(), &config, &diag, "\nrowheight: 1"));
     try std.testing.expectEqualStrings("rowheight", diag.source);
     try std.testing.expectEqual(@as(usize, 2), diag.line);
+}
+
+test "a known key without a colon is an error, stray lines are still ignored" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    // a typo like `title Menu` used to be silently ignored
+    try std.testing.expectError(error.MissingColon, applyConfigContents(arena.allocator(), &config, &diag, "title: Menu\nrowHeight 40"));
+    try std.testing.expectEqualStrings("rowHeight", diag.source);
+    try std.testing.expectEqual(@as(usize, 2), diag.line);
+    try std.testing.expectError(error.MissingColon, applyConfigContents(arena.allocator(), &config, &diag, "menu_id"));
+    diag.file = "config.yaml";
+    const msg = try parse.formatError(arena.allocator(), &diag, error.MissingColon);
+    try std.testing.expectEqualStrings("config.yaml line 1: menu_id: expected 'key: value' (missing colon), got \"menu_id\"; see zmenu --help", msg);
+    diag.file = null;
+    // lines that do not start with a known key keep the old forgiving behavior
+    try applyConfigContents(arena.allocator(), &config, &diag, "just some stray text\nnotes go here");
 }
 
 test "negative and huge sizes in config name the key and line" {

@@ -32,6 +32,7 @@ pub fn describe(err: anyerror) ?[]const u8 {
         error.InvalidNumericSelectionMode => "expected off, on or auto",
         error.InvalidMenuId => "menu id allows letters, digits, '-', '_' and '.', up to 64 chars, not starting with '.'",
         error.InvalidConfigKey => "unknown config key",
+        error.MissingColon => "expected 'key: value' (missing colon)",
         error.ConfigKeyStyleConflict => "set with both snake_case and camelCase spellings",
         error.PathAlreadyExists => "file already exists; edit or remove it first",
         else => null,
