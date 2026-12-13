@@ -61,7 +61,7 @@ Version 3 is a superset of version 2. zmenu accepts both; every v3 field is opti
 - `keywords`: searched, never shown.
 - `kind`: item category used by scopes (for example `window`, `tab`, `app`, `tmux`, `t3`, `file`, `setting`, `action`, `uri`, `clipboard`, `ext`, `status`, `search`, `calc`).
 - `prefix`, `fallback`, `calc`: template items (below).
-- `action`: label of the plain-Enter action (default "Open"). `actions`: list of `{ "mods": "cmd", "label": "...", "confirm": "..." }` alternates; `mods` is the canonical `+`-joined subset in the order ctrl, alt, shift, cmd (any order and case is accepted on input). `confirm` (on the item or an action): a string prompt or `true` for the default prompt "Press Enter again to confirm". See "Actions" below.
+- `action`: label of the plain-Enter action (default "Open"). `actions`: list of `{ "mods": "cmd", "label": "...", "confirm": "..." }` alternates; `mods` is the canonical `+`-joined subset in the order ctrl, alt, shift, cmd (any order and case is accepted on input). `confirm` (on the item or an action): a string prompt or `true` for the default prompt (the return glyph plus "again to confirm"). See "Actions" below.
 - Extra fields on item objects are preserved for IPC-only output.
 
 Matching: label, subtitle and keywords are searched. A label hit scores higher than a subtitle hit, which scores higher than a keywords hit, so "safari" ranks the Safari app above a tab whose subtitle mentions safari. Highlights cover the label and the subtitle only.
