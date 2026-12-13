@@ -4,6 +4,9 @@ const pid = @import("pid.zig");
 const menu = @import("menu.zig");
 const search = @import("search.zig");
 const accept = @import("accept.zig");
+const cache = @import("cache.zig");
+const test_env = @import("test_env.zig");
+const time_compat = @import("time_compat.zig");
 const exit_codes = @import("exit_codes.zig");
 const io_compat = @import("io_compat.zig");
 
@@ -41,19 +44,23 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     var ui = try Session.init(allocator, items, config);
     defer ui.deinit(allocator);
 
-    try render(&tty, config.placeholder, &ui);
+    // a singleton under --auto-accept (never on a restored query) accepts
+    // before anything is drawn, like the GUI in classic mode
+    if (!ui.shouldAutoAccept()) {
+        try render(&tty, config.placeholder, &ui);
 
-    var source = TtySource{ .fd = tty.handle };
-    while (true) {
-        const key = decodeKey(&source) catch return exit_codes.unknown_error;
-        switch (try ui.handle(allocator, key)) {
-            .idle => {},
-            .redraw => try render(&tty, config.placeholder, &ui),
-            .accept => break,
-            .cancel => {
-                io_compat.filePrint(tty, "\r\n{f}Input cancelled\r\n", .{printable(config.placeholder)}) catch {};
-                return exit_codes.user_canceled;
-            },
+        var source = TtySource{ .fd = tty.handle };
+        while (true) {
+            const key = decodeKey(&source) catch return exit_codes.unknown_error;
+            switch (try ui.handle(allocator, key)) {
+                .idle => {},
+                .redraw => try render(&tty, config.placeholder, &ui),
+                .accept => break,
+                .cancel => {
+                    io_compat.filePrint(tty, "\r\n{f}Input cancelled\r\n", .{printable(config.placeholder)}) catch {};
+                    return exit_codes.user_canceled;
+                },
+            }
         }
     }
 
@@ -65,6 +72,7 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
         io_compat.stderrPrint("zmenu: no matches\n", .{}) catch {};
         return exit_codes.unknown_error;
     };
+    ui.saveCache(allocator, picked);
     io_compat.stdoutPrint("{s}\n", .{picked}) catch return exit_codes.unknown_error;
     return exit_codes.no_error;
 }
@@ -262,6 +270,11 @@ pub const Session = struct {
     search: search.Options,
     numeric_selection_mode: appconfig.NumericSelectionMode,
     accept_custom_selection: bool,
+    auto_accept: bool,
+    /// the starting query came from the cache; cleared by the first edit
+    restored: bool,
+    /// borrowed from the config, for the cache save
+    menu_id: []const u8,
     /// rows per PageUp/PageDown; render() refreshes it to the drawn window
     page_size: usize = 10,
 
@@ -272,14 +285,18 @@ pub const Session = struct {
         // readItems already dropped duplicates when `unique` is set
         var model = try menu.Model.init(allocator, items, false);
         errdefer model.deinit(allocator);
+        const start = cache.startQuery(allocator, config.initial_query, config.menu_id, config.restore_query);
         var query: std.ArrayList(u8) = .empty;
-        try query.appendSlice(allocator, config.initial_query);
+        try query.appendSlice(allocator, start.query);
         var ui: Session = .{
             .model = model,
             .query = query,
             .search = config.search,
             .numeric_selection_mode = config.numeric_selection_mode,
             .accept_custom_selection = config.accept_custom_selection,
+            .auto_accept = config.auto_accept,
+            .restored = start.restored,
+            .menu_id = config.menu_id,
         };
         ui.refilter();
         return ui;
@@ -292,6 +309,33 @@ pub const Session = struct {
 
     fn refilter(self: *Session) void {
         self.model.applyFilter(self.query.items, self.search);
+    }
+
+    pub fn queryRestored(self: *const Session) bool {
+        return self.restored;
+    }
+
+    /// --auto-accept on a singleton, but never on a query the user has not
+    /// touched since it was restored from the cache (as in the GUI)
+    pub fn shouldAutoAccept(self: *const Session) bool {
+        return self.auto_accept and !self.restored and self.model.rowCount() == 1;
+    }
+
+    /// remember query + selection for the next launch, as the GUI does on accept
+    pub fn saveCache(self: *const Session, allocator: std.mem.Allocator, selection: []const u8) void {
+        if (self.menu_id.len == 0) return;
+        cache.save(allocator, self.menu_id, .{
+            .last_query = self.query.items,
+            .last_selection = selection,
+            .last_selection_time = time_compat.unixTimestamp(),
+        }) catch {};
+    }
+
+    /// an edit clears the restored flag, then may auto-accept
+    fn edited(self: *Session) Session.Step {
+        self.restored = false;
+        self.refilter();
+        return if (self.shouldAutoAccept()) .accept else .redraw;
     }
 
     /// digits pick a row only while the hints are drawn
@@ -324,14 +368,12 @@ pub const Session = struct {
             .clear_query => {
                 if (self.query.items.len == 0) return .idle;
                 self.query.clearRetainingCapacity();
-                self.refilter();
-                return .redraw;
+                return self.edited();
             },
             .backspace => {
                 if (self.query.items.len == 0) return .idle;
                 self.query.items.len = lastCodePointStart(self.query.items);
-                self.refilter();
-                return .redraw;
+                return self.edited();
             },
             .char => |ch| {
                 if (ch >= '1' and ch <= '9' and self.numericEnabled()) {
@@ -344,8 +386,7 @@ pub const Session = struct {
                 var buf: [4]u8 = undefined;
                 const len = std.unicode.utf8Encode(ch, &buf) catch return .idle;
                 try self.query.appendSlice(allocator, buf[0..len]);
-                self.refilter();
-                return .redraw;
+                return self.edited();
             },
         }
     }
@@ -688,6 +729,62 @@ test "Session paging keys idle on an empty list" {
         try std.testing.expectEqual(Session.Step.idle, try ui.handle(allocator, key));
     }
     try std.testing.expect(!ui.model.moved);
+}
+
+test "Session restores the cached query and auto-accept waits for an edit" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const scratch = try test_env.Scratch.init(allocator, "terminal-cache");
+    defer scratch.deinit();
+    const guard = try test_env.Guard.init(allocator, &.{"XDG_CACHE_HOME"});
+    defer guard.restore();
+    test_env.set("XDG_CACHE_HOME", scratch.root);
+    try cache.save(allocator, "work", .{ .last_query = "alph", .last_selection = "alpha", .last_selection_time = 1 });
+
+    var config = appconfig.defaults();
+    config.menu_id = "work";
+    config.auto_accept = true;
+    var ui = try testSession(allocator, &.{ "alpha", "beta" }, config);
+    defer ui.deinit(allocator);
+    try std.testing.expectEqualStrings("alph", ui.query.items);
+    try std.testing.expect(ui.queryRestored());
+    // a restored singleton never auto-accepts until the user edits
+    try std.testing.expect(!ui.shouldAutoAccept());
+    _ = try ui.handle(allocator, .backspace);
+    try std.testing.expect(!ui.queryRestored());
+    try std.testing.expect(ui.shouldAutoAccept());
+    // the edit itself accepts when the match stays a singleton
+    var ui2 = try testSession(allocator, &.{ "alpha", "beta" }, config);
+    defer ui2.deinit(allocator);
+    try std.testing.expectEqual(Session.Step.accept, try ui2.handle(allocator, .backspace));
+}
+
+test "Session auto-accepts a singleton from a typed query and saves cache on accept" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const scratch = try test_env.Scratch.init(allocator, "terminal-auto");
+    defer scratch.deinit();
+    const guard = try test_env.Guard.init(allocator, &.{"XDG_CACHE_HOME"});
+    defer guard.restore();
+    test_env.set("XDG_CACHE_HOME", scratch.root);
+
+    var config = appconfig.defaults();
+    config.menu_id = "work";
+    config.auto_accept = true;
+    var ui = try testSession(allocator, &.{ "alpha", "beta" }, config);
+    defer ui.deinit(allocator);
+    try std.testing.expect(!ui.shouldAutoAccept());
+    try std.testing.expectEqual(Session.Step.redraw, try ui.handle(allocator, .{ .char = 'a' }));
+    // "al" leaves a singleton: the edit itself accepts
+    try std.testing.expectEqual(Session.Step.accept, try ui.handle(allocator, .{ .char = 'l' }));
+    try std.testing.expectEqual(@as(usize, 1), ui.model.rowCount());
+
+    ui.saveCache(allocator, ui.pick(allocator).?);
+    const loaded = (try cache.load(allocator, "work")).?;
+    try std.testing.expectEqualStrings("al", loaded.last_query);
+    try std.testing.expectEqualStrings("alpha", loaded.last_selection);
 }
 
 test "Session with no rows ignores arrows and has nothing to accept" {
