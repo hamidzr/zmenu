@@ -7,6 +7,7 @@ const env = @import("cli/env.zig");
 const help = @import("cli/help.zig");
 const io_compat = @import("io_compat.zig");
 const ipc = @import("ipc.zig");
+const parse_mod = @import("cli/parse.zig");
 
 pub const Diag = @import("cli/parse.zig").Diag;
 pub const formatError = @import("cli/parse.zig").formatError;
@@ -41,6 +42,7 @@ pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args, diag: *D
     try config_file.loadConfigFile(allocator, config_menu_id, &config, diag);
     try env.applyEnv(allocator, &config, diag);
     try args.applyArgs(allocator, argv, &config, diag);
+    try parse_mod.validateModes(&config);
 
     return config;
 }

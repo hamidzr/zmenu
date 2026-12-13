@@ -33,6 +33,7 @@ pub fn describe(err: anyerror) ?[]const u8 {
         error.InvalidMenuId => "menu id allows letters, digits, '-', '_' and '.', up to 64 chars, not starting with '.'",
         error.InvalidConfigKey => "unknown config key",
         error.MissingColon => "expected 'key: value' (missing colon)",
+        error.IncompatibleModes => "--terminal cannot be combined with --follow-stdin or --ipc-only (terminal mode reads a piped item list once)",
         error.ConfigKeyStyleConflict => "set with both snake_case and camelCase spellings",
         error.PathAlreadyExists => "file already exists; edit or remove it first",
         else => null,
@@ -65,6 +66,14 @@ pub fn formatError(allocator: std.mem.Allocator, diag: *const Diag, err: anyerro
     }
     if (problem != null) try w.writeAll("; see zmenu --help");
     return out.toOwnedSlice();
+}
+
+/// terminal mode reads stdin once and exits; streaming modes need the GUI,
+/// so combining them is an error instead of silently ignoring one side
+pub fn validateModes(config: *const appconfig.Config) !void {
+    if (config.terminal_mode and (config.follow_stdin or config.ipc_only)) {
+        return error.IncompatibleModes;
+    }
 }
 
 pub fn applySearchMethod(config: *appconfig.Config, value: []const u8) !void {
@@ -156,6 +165,23 @@ test "sizes reject negative and huge values" {
     try std.testing.expectEqual(@as(f64, -5), try parseNumber("-5"));
     try std.testing.expectEqualStrings("expected a size from 0 to 100000", describe(error.SizeOutOfRange).?);
     try std.testing.expectError(error.InvalidCharacter, parseSize("nan"));
+}
+
+test "terminal mode rejects the streaming modes, other combos pass" {
+    var config = appconfig.defaults();
+    try validateModes(&config);
+    config.terminal_mode = true;
+    try validateModes(&config);
+    config.follow_stdin = true;
+    try std.testing.expectError(error.IncompatibleModes, validateModes(&config));
+    config.follow_stdin = false;
+    config.ipc_only = true;
+    try std.testing.expectError(error.IncompatibleModes, validateModes(&config));
+    // the GUI streaming combo stays allowed
+    config.terminal_mode = false;
+    config.follow_stdin = true;
+    try validateModes(&config);
+    try std.testing.expectEqualStrings("--terminal cannot be combined with --follow-stdin or --ipc-only (terminal mode reads a piped item list once)", describe(error.IncompatibleModes).?);
 }
 
 test "search method names match case-insensitively" {
