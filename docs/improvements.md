@@ -3,6 +3,86 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2026-12-13: Ember improve round 2 (Linux host, plain-Zig modules)
+
+Focus: new evidence-backed bugs after the 2026-12-12 round, each reproduced
+with a failing test (or a scratch-built binary probe for zmenuctl) before
+the fix. Plain suite ran in a scratch copy with the macOS-only stat code in
+`ipc.zig`/`pid.zig` stubbed (283 -> 298 tests); `zig fmt --check src/` clean;
+search-bench under budget on this host. Above the cutline, in rank order:
+
+1. **Terminal mode dropped documented keys** (ui-ux). Ctrl+L, Home/End and
+   PageUp/PageDown all decoded to `.none` while the GUI documents them, so
+   a long terminal query could only be erased one char at a time. Evidence:
+   `decodeKey` in `src/terminal.zig` had no byte-12 or CSI `5~`/`6~`/`H`/`F`
+   handling. Done in `0c11611`.
+2. **Config line with a known key but no colon was silently ignored**
+   (reliability). `title Menu` did nothing (round 1 below-cutline #10).
+   Now only lines starting with a known key (snake or camel) error with
+   `expected 'key: value'` and the line named; stray text stays forgiving.
+   Done in `e435760`.
+3. **`GMENU_LIMIT` was never read** (reliability). `--limit` and the `limit` config
+   key existed but the env layer skipped it, breaking the documented
+   CLI > env > config precedence for that one setting. Done in `83775f7`.
+4. **`--init-config` omitted the `limit` key** (dx). Every other accepted
+   key was written with its default. Done in `ba1588e`.
+5. **`--help` omitted accepted flags** (dx). `--restore-query`,
+   `--accept-custom-selection`, `--levenshtein-fallback` and `--vibrancy=`
+   were parsed but only their `--no-` forms were listed (round 1 #12).
+   A test now pins the documented set. Done in `b0fa790`.
+6. **Calc nesting budget was half its documented value** (reliability).
+   `max_depth = 48` but each parenthesis level spends two units (expr +
+   unary), so 24 nested parens already failed. Budget is now 96 frames.
+   Evidence: probe evaluating 23 vs 24 nested parens. Done in `289ab6b`.
+7. **zmenuctl rejected `--menu-id=`/`--socket=` and silently dropped argv items
+   mixed with `--stdin`** (dx). The `=` forms work in zmenu but were read
+   as the command here (`unknown command '--menu-id=demo'`); items next to
+   `--stdin` vanished. Verified end-to-end against a scratch socket server
+   (zmenuctl has no unit-test root; it needs the build_options module).
+   Done in `5fcb809`.
+8. **`--terminal` with `--follow-stdin`/`--ipc-only` silently ignored the
+   streaming flags** (reliability). Terminal mode won dispatch in `main.zig`
+   and then read classic stdin, so `--ipc-only --terminal` produced the
+   unpiped-stdin error. The combination now fails at config parse with one
+   line naming both modes. Done in `f32372e`.
+9. **Terminal mode ignored the query cache and `--auto-accept`** (reliability).
+   `Session` used only the flag initial query, never restored or saved the
+   cache, and had no auto-accept. Restore/save now mirror the GUI, including
+   never auto-accepting on a restored query until it is edited. Done in `ee6165c`.
+10. **Embedded NUL bytes ended drawn text early at several producers**
+    (reliability). `row_text.compose` substituted U+FFFD but template
+    expansion, confirm prompts, IPC subtitle/detail, footer labels and
+    stdin/IPC labels did not, so a `\u0000` in client text truncated rows,
+    prompts and hints at the NUL when AppKit read them as C strings.
+    Found by a randomized expand fuzz; fixed per producer. Done in
+    `c222edc`, `677eb0e`, `7c69ae4`, `76a2001`, `3078d62`.
+11. **IPC protocol doc paraphrased the default confirm prompt** (docs).
+    Fixed to describe the glyph text actually shown. Done in `ccb01f0`.
+
+Probes that found nothing: 3,000 randomized Model operations with invariant
+checks, 2,800 mutated IPC payloads through `handleIpcPayload`/`applyDrained`,
+300 random-byte cache round-trips, 2,000x5 search invariant iterations,
+highlight range validity over curated labels/queries, fold table verified
+against Unicode data, and the search bench (all cases under the 250 ms
+budget on this host).
+
+Below the cutline:
+
+12. **`--` is a no-op separator, not a terminator** (`src/cli/args.zig`).
+    Flags after `--` still parse; an existing test encodes this on purpose,
+    so changing it needs a product call, not a drive-by.
+13. **Pre-existing `mods`/`arg`/`result` fields survive a plain Enter**
+    (`src/accept.zig`). Unchanged from round 1 #11: deleting client fields
+    conflicts with the preserve-unknown-fields rule.
+14. **Unknown flags only warn** (2026-12-05 item 2). Unchanged product call
+    on gmenu compatibility.
+15. **zmenuctl has no unit tests** (dx). Its argument parsing is only
+    reachable through `main` with the `build_options` module. Recommended:
+    wire a test root in `build.zig` providing that module if parsing grows.
+16. **GUI/AppKit layer not exercised on this host** (coverage). `src/app/`
+    was skimmed only; run `just check` and `just snapshot` on macOS before
+    merging this branch to cover the Objective-C build.
+
 ## 2026-12-12: Ember improve round (Linux host, plain-Zig modules)
 
 Focus: bugs reachable from plain-Zig modules, each reproduced with a failing
