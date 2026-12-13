@@ -15,8 +15,10 @@ const std = @import("std");
 
 /// longer queries are not calculations
 const max_query_bytes = 256;
-/// nesting limit for parentheses and unary/power chains, to bound recursion
-const max_depth = 48;
+/// recursion budget for parentheses and unary/power chains, to bound
+/// recursion depth. Each parenthesis level spends two units (expr and
+/// unary), so this allows roughly 47 nested levels or 90-odd unary signs.
+const max_depth = 96;
 const max_number_bytes = 64;
 
 const ParseError = error{Invalid};
@@ -367,6 +369,22 @@ test "very deep nesting and overlong queries are rejected, not crashed" {
     buf[100] = '1';
     @memset(buf[101..200], ')');
     try expectRejected(buf[0..200]);
+    // 40 levels of parentheses: each level spends depth in both expr and
+    // unary, so the limit is measured in frames, not parens
+    var deep: [200]u8 = undefined;
+    @memset(deep[0..40], '(');
+    @memcpy(deep[40..43], "1+1");
+    @memset(deep[43..83], ')');
+    try expectValue(deep[0..83], 2);
+    // and a long unary chain inside the frame budget still works
+    var negs: [120]u8 = undefined;
+    @memset(negs[0..90], '-');
+    @memcpy(negs[90..93], "1+0");
+    try expectValue(negs[0..93], 1);
+    @memset(negs[0..110], '-');
+    @memcpy(negs[110..113], "1+0");
+    try expectRejected(negs[0..113]);
+
     // within the limit it still works
     @memset(buf[0..10], '(');
     buf[10] = '1';
