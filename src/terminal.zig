@@ -171,11 +171,13 @@ const csi_params_max: usize = 8;
 fn decodeCsi(source: anytype) !Key {
     var params_buf: [csi_params_max]u8 = undefined;
     var params_len: usize = 0;
+    var overflow = false;
     var len: usize = 0;
     while (len < csi_max_len) : (len += 1) {
         const b = try source.byteWithin(escape_timeout_ms) orelse return .none;
         if (b >= 0x40 and b <= 0x7e) {
-            const params = params_buf[0..params_len];
+            // on overflow a sentinel matches no plain form, but arrows still work
+            const params: []const u8 = if (overflow) "?" else params_buf[0..params_len];
             return switch (b) {
                 'Z' => if (params.len == 0) .up else .none,
                 'H' => if (params.len == 0 or std.mem.eql(u8, params, "1")) .home else .none,
@@ -185,12 +187,11 @@ fn decodeCsi(source: anytype) !Key {
             };
         }
         if (b >= 0x30 and b <= 0x3f) {
-            // parameter byte; overflow just makes the sequence unbound
             if (params_len < params_buf.len) {
                 params_buf[params_len] = b;
                 params_len += 1;
             } else {
-                params_len = params_buf.len + 1;
+                overflow = true;
             }
         }
     }
@@ -580,6 +581,8 @@ test "decodeKey reads Ctrl+L, Home, End and PageUp/PageDown" {
     try expectKeys("\x1b[5~\x1b[6~\x1b[1;5H", &.{ .page_up, .page_down, .none });
     // Delete/Insert and other tilde keys have no binding (append-only query)
     try expectKeys("\x1b[3~\x1b[2~\x1b[200~", &.{ .none, .none, .none });
+    // more parameter bytes than kept: arrows still work, the rest is unbound
+    try expectKeys("\x1b[000000000A\x1b[000000000H\x1b[0000000005~", &.{ .up, .none, .none });
 }
 
 test "decodeKey cancels on a bare Esc and Ctrl-C" {
