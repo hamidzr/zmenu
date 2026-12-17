@@ -46,7 +46,8 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
 
     // a singleton under --auto-accept (never on a restored query) accepts
     // before anything is drawn, like the GUI in classic mode
-    if (!ui.shouldAutoAccept()) {
+    const interactive = !ui.shouldAutoAccept();
+    if (interactive) {
         try render(&tty, config.placeholder, &ui);
 
         var source = TtySource{ .fd = tty.handle };
@@ -65,7 +66,7 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     }
 
     // the menu was drawn on the tty, so clear it there; stdout carries only the pick
-    io_compat.filePrint(tty, "\x1b[2J\x1b[H", .{}) catch {};
+    if (interactive) io_compat.filePrint(tty, "\x1b[2J\x1b[H", .{}) catch {};
     // cooked mode again so a newline on a terminal stdout or stderr returns the cursor
     std.posix.tcsetattr(tty.handle, .NOW, original_term) catch {};
     const picked = ui.pick(allocator) orelse {
