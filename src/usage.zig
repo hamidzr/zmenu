@@ -68,10 +68,7 @@ pub fn appActive(allocator: std.mem.Allocator, options: Options, unix_seconds: i
     var day_buf: [10]u8 = undefined;
     const day = utcDay(&day_buf, unix_seconds);
     const path = dayFilePath(allocator) catch return;
-    if (lastDay(allocator, path)) |last| {
-        if (std.mem.eql(u8, last, day)) return;
-    }
-    stampDay(path, day) catch return;
+    if (!claimDay(allocator, path, day)) return;
     send(allocator, options, event_app_active);
 }
 
@@ -97,19 +94,26 @@ fn dayFilePath(allocator: std.mem.Allocator) ![]const u8 {
     return std.fs.path.join(allocator, &.{ dir, "usage-last-active" });
 }
 
-fn lastDay(allocator: std.mem.Allocator, path: []const u8) ?[]const u8 {
-    const file = io_compat.openFileAbsolute(path, .{}) catch return null;
-    defer io_compat.closeFile(file);
-    const contents = io_compat.readAllFile(allocator, file, 64) catch return null;
-    return std.mem.trim(u8, contents, " \t\r\n");
-}
+/// true when this process just stamped `day`, false when it was already stamped or cannot be
+/// stamped. The read, compare and write happen under an exclusive flock on the stamp file, so
+/// concurrent launches cannot both claim the same day. The lock is held for microseconds and
+/// dropped before the send. Never retried: a failure to stamp means no send
+fn claimDay(allocator: std.mem.Allocator, path: []const u8, day: []const u8) bool {
+    const dir = std.fs.path.dirname(path) orelse return false;
+    _ = std.Io.Dir.cwd().createDirPathStatus(io_compat.globalIo(), dir, std.Io.File.Permissions.fromMode(0o700)) catch return false;
+    const path_z = allocator.dupeSentinel(u8, path, 0) catch return false;
+    const fd = std.c.open(path_z, .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true, .NOFOLLOW = true }, @as(std.c.mode_t, 0o600));
+    if (fd < 0) return false;
+    defer _ = std.c.close(fd);
+    if (std.c.flock(fd, std.c.LOCK.EX) != 0) return false;
+    defer _ = std.c.flock(fd, std.c.LOCK.UN);
 
-fn stampDay(path: []const u8, day: []const u8) !void {
-    const dir = std.fs.path.dirname(path) orelse return error.InvalidPath;
-    _ = try std.Io.Dir.cwd().createDirPathStatus(io_compat.globalIo(), dir, std.Io.File.Permissions.fromMode(0o700));
-    const file = try io_compat.createFileAbsolute(path, .{ .truncate = true, .permissions = std.Io.File.Permissions.fromMode(0o600) });
-    defer io_compat.closeFile(file);
-    try io_compat.filePrint(file, "{s}\n", .{day});
+    const contents = io_compat.readAllFromFd(allocator, fd, 64) catch return false;
+    if (std.mem.eql(u8, std.mem.trim(u8, contents, " \t\r\n"), day)) return false;
+    var line: [16]u8 = undefined;
+    const text = std.fmt.bufPrint(&line, "{s}\n", .{day}) catch return false;
+    if (std.c.ftruncate(fd, 0) != 0) return false;
+    return std.c.pwrite(fd, text.ptr, text.len, 0) == text.len;
 }
 
 /// detached curl: it outlives the process, so a send right before exit still goes out.
@@ -291,4 +295,66 @@ test "forBuild marks only debug builds and keeps the switch" {
     try std.testing.expect(on.enabled);
     try std.testing.expectEqual(builtin.mode == .debug, on.debug);
     try std.testing.expect(!forBuild(false, "0.1.1").enabled);
+}
+
+fn markSent(body: []const u8) void {
+    _ = body;
+    // one marker file per sending process, created beside the stamp
+    const dir = test_marker_dir orelse return;
+    var buf: [256]u8 = undefined;
+    const path = std.fmt.bufPrintSentinel(&buf, "{s}/sent-{d}", .{ dir, std.c.getpid() }, 0) catch return;
+    const fd = std.c.open(path, .{ .ACCMODE = .WRONLY, .CREAT = true }, @as(std.c.mode_t, 0o600));
+    if (fd >= 0) _ = std.c.close(fd);
+}
+
+var test_marker_dir: ?[]const u8 = null;
+
+test "concurrent launches on one day send app-active exactly once" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const env = try Env.init(allocator, "usage-race");
+    defer env.deinit();
+    const markers = try env.scratch.path("/markers");
+    try std.Io.Dir.cwd().createDirPath(io_compat.globalIo(), markers);
+    test_marker_dir = markers;
+    defer test_marker_dir = null;
+    var options = testOptions(true);
+    options.transport = markSent;
+
+    // each round is a new UTC day; every child waits on a pipe the parent closes, so they all
+    // start together and race for that day's stamp
+    const rounds = 40;
+    const children = 8;
+    for (0..rounds) |round| {
+        const round_dir = try std.fmt.allocPrint(allocator, "{s}/{d}", .{ markers, round });
+        try std.Io.Dir.cwd().createDirPath(io_compat.globalIo(), round_dir);
+        test_marker_dir = round_dir;
+
+        var fds: [2]std.c.fd_t = undefined;
+        try std.testing.expectEqual(@as(c_int, 0), std.c.pipe(&fds));
+        var pids: [children]std.c.pid_t = undefined;
+        for (&pids) |*pid| {
+            pid.* = std.c.fork();
+            try std.testing.expect(pid.* >= 0);
+            if (pid.* == 0) {
+                _ = std.c.close(fds[1]);
+                var byte: [1]u8 = undefined;
+                _ = std.c.read(fds[0], &byte, 1);
+                var child_arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+                appActive(child_arena.allocator(), options, 1_800_000_000 + @as(i64, @intCast(round)) * 86_400);
+                std.c._exit(0);
+            }
+        }
+        _ = std.c.close(fds[0]);
+        _ = std.c.close(fds[1]);
+        for (pids) |pid| _ = std.c.waitpid(pid, null, 0);
+
+        var dir = try std.Io.Dir.cwd().openDir(io_compat.globalIo(), round_dir, .{ .iterate = true });
+        defer dir.close(io_compat.globalIo());
+        var iter = dir.iterate();
+        var sent: usize = 0;
+        while (try iter.next(io_compat.globalIo())) |_| sent += 1;
+        try std.testing.expectEqual(@as(usize, 1), sent);
+    }
 }
