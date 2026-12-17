@@ -342,7 +342,8 @@ pub const Model = struct {
         var fold_buf: [512]u8 = undefined;
         const folded_query = search.fold.foldBuf(&fold_buf, text);
         search.filterDocs(self.docs, candidates, folded_query, opts, &self.matches, &self.regular, &self.view);
-        self.match_count = self.matches.items.len;
+        // the counter reports the rows shown, so a result limit caps it too
+        self.match_count = self.regular.items.len;
         for (self.matches.items) |match| {
             if (match.index < self.scores.len) {
                 self.scores[match.index] = match.score;
@@ -1244,6 +1245,23 @@ test "scope match leaves scope-less items out and new scope lists replace the ol
     try model.setScopes(&.{});
     model.applyFilter("a gm", .{});
     try std.testing.expect(model.scopeLabel() == null);
+}
+
+test "result limit also caps the counter match count" {
+    const allocator = std.testing.allocator;
+    var model = try Model.init(allocator, try testItems(allocator, &.{ "a", "b", "c", "d", "e", "f" }), false);
+    defer model.deinit(allocator);
+    model.applyFilter("", .{ .limit = 2 });
+    try std.testing.expectEqual(@as(usize, 2), model.rowCount());
+    try std.testing.expectEqual(@as(usize, 2), model.match_count);
+    try std.testing.expectEqual(@as(usize, 6), model.counterTotal());
+
+    var scoped = try scopedModel(allocator);
+    defer scoped.deinit(allocator);
+    scoped.applyFilter("t gmail", .{ .limit = 1 });
+    try std.testing.expectEqual(@as(usize, 1), scoped.rowCount());
+    try std.testing.expectEqual(@as(usize, 1), scoped.match_count);
+    try std.testing.expectEqual(@as(usize, 2), scoped.counterTotal());
 }
 
 test "a meta-only refilter keeps a moved selection" {
