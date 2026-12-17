@@ -34,15 +34,31 @@ pub fn message(state: State) ?[:0]const u8 {
 }
 
 /// Counter text: "n / total", prefixed by "<scope> \u{b7} " while a scope is
-/// active. A long scope label is cut on a character boundary.
+/// active. A long scope label is cut on a character boundary, and an embedded
+/// NUL is shown as U+FFFD because the text reaches AppKit as a C string.
 pub fn counterText(buf: []u8, scope_label: ?[]const u8, matched: usize, total: usize) [:0]const u8 {
     const max_label_bytes = 40;
-    var label = scope_label orelse "";
-    if (label.len > max_label_bytes) {
-        var end: usize = max_label_bytes;
-        while (end > 0 and label[end] & 0xC0 == 0x80) end -= 1;
-        label = label[0..end];
+    var label_buf: [max_label_bytes]u8 = undefined;
+    var label_len: usize = 0;
+    if (scope_label) |raw| {
+        var i: usize = 0;
+        while (i < raw.len and label_len < max_label_bytes) {
+            const byte = raw[i];
+            if (byte == 0) {
+                if (label_len + 3 > max_label_bytes) break;
+                @memcpy(label_buf[label_len..][0..3], "\u{FFFD}");
+                label_len += 3;
+                i += 1;
+                continue;
+            }
+            const seq_len = std.unicode.utf8ByteSequenceLength(byte) catch 1;
+            if (label_len + seq_len > max_label_bytes or i + seq_len > raw.len) break;
+            @memcpy(label_buf[label_len..][0..seq_len], raw[i..][0..seq_len]);
+            label_len += seq_len;
+            i += seq_len;
+        }
     }
+    const label = label_buf[0..label_len];
     const text = if (scope_label != null)
         std.fmt.bufPrintSentinel(buf, "{s} \u{b7} {d} / {d}", .{ label, matched, total }, 0)
     else
@@ -63,6 +79,23 @@ test "a long scope label is cut on a character boundary" {
     const text = counterText(&buf, long, 1, 2);
     try std.testing.expect(std.unicode.utf8ValidateSlice(text));
     try std.testing.expectEqualStrings("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \u{b7} 1 / 2", text);
+}
+
+test "NUL in a scope label renders as U+FFFD" {
+    var buf: [128]u8 = undefined;
+    const text = counterText(&buf, "a\x00b", 3, 4);
+    try std.testing.expectEqualStrings("a\u{FFFD}b \u{b7} 3 / 4", text);
+    try std.testing.expect(std.mem.indexOfScalar(u8, text, 0) == null);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(text));
+
+    // substitution stays inside the label byte budget
+    var nuls: [80]u8 = undefined;
+    @memset(&nuls, 0);
+    const long = counterText(&buf, &nuls, 1, 2);
+    try std.testing.expect(std.mem.indexOfScalar(u8, long, 0) == null);
+    try std.testing.expect(std.unicode.utf8ValidateSlice(long));
+    try std.testing.expect(std.mem.endsWith(u8, long, " \u{b7} 1 / 2"));
+    try std.testing.expect(long.len <= 40 + " \u{b7} 1 / 2".len);
 }
 
 test "matches always show as a list" {
