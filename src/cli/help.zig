@@ -69,9 +69,10 @@ pub const text =
     \\      --no-share-usage         Turn them off for this run
     \\
     \\Usage counts: off unless you turn them on with --share-usage, GMENU_SHARE_USAGE=1 or
-    \\share_usage: true in config.yaml. When on, zmenu tells us at most once a day that it was
-    \\used and counts each completed selection, sending only the product, platform and version.
-    \\No ids, queries, items or IP storage. DO_NOT_TRACK or CI set means never send.
+    \\share_usage: true in config.yaml. When on, zmenu tells us once a day that it was used and
+    \\counts each completed selection. Each request carries no ids and its body holds only
+    \\{slug, surface, event, version}; no queries or items are sent. DO_NOT_TRACK or CI set means
+    \\never send.
     \\
 ++ "\n" ++
     "zmenu is free. If it saves you time, tips help: " ++ support_url ++ "\n" ++

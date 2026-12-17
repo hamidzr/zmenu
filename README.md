@@ -197,14 +197,11 @@ accepted text change. See [startup measurements and limits](docs/STARTUP_PERFORM
 
 ## Usage counts (opt-in)
 
-Off by default. Turn them on with `share_usage: true` in `config.yaml`, `GMENU_SHARE_USAGE=1`, or `--share-usage`
-(`--no-share-usage` turns them off for a run). When on, zmenu tells us, at most once a day, that it was used, and
-counts each completed selection. It sends the product (`zmenu`), the platform (`cli`) and the zmenu version, in a
-single request to `growth.lbyte.app` with a short timeout, never retried. It sends no account, device or install id,
-no query, item or output text, and we do not store your IP address. Debug builds mark their events as test events.
-`DO_NOT_TRACK` or `CI` set in the environment means zmenu never sends, even when turned on. The only thing kept on
-disk is the date of the last daily count, in `<cache dir>/gmenu/usage-last-active`. Sending runs through `/usr/bin/curl`.
-Design: `docs/adr/0001-native-usage-event.md` in the analytics repo.
+Off by default. To turn them on, set `share_usage: true` in `config.yaml`, set `GMENU_SHARE_USAGE=1`, or pass `--share-usage` (`--no-share-usage` turns them off for one run).
+
+When on, zmenu tells us once a day that it was used and counts each completed selection. Each report is a single request to `growth.lbyte.app` that is never retried. The body holds only `{slug, surface, event, version}`: the product, the platform (`cli`), the event name and the zmenu version. Requests carry no ids, and nothing from your menus (queries, items or output) is sent. Debug builds mark their events as test events.
+
+If `DO_NOT_TRACK` or `CI` is set in the environment, zmenu never sends, even when turned on. The only thing it keeps on disk is the date of the last daily report, in `<cache dir>/gmenu/usage-last-active`. Sending runs through `/usr/bin/curl`.
 
 ## Support
 
