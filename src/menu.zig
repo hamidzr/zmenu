@@ -520,6 +520,9 @@ pub const Model = struct {
     /// selection, keep it on the same item (id, else label), else on the same
     /// row clamped; otherwise select the top row
     pub fn applyFilterKeepSelection(self: *Model, query: []const u8, opts: search.Options) void {
+        // meta-only updates (scopes, loading) reach this without touching items,
+        // so no item mutation captured the anchor yet
+        self.captureAnchor();
         self.refilter(query, opts);
         defer self.clearAnchor();
         const count = self.rows.items.len;
@@ -1241,6 +1244,22 @@ test "scope match leaves scope-less items out and new scope lists replace the ol
     try model.setScopes(&.{});
     model.applyFilter("a gm", .{});
     try std.testing.expect(model.scopeLabel() == null);
+}
+
+test "a meta-only refilter keeps a moved selection" {
+    const allocator = std.testing.allocator;
+    var model = try Model.init(allocator, try testItems(allocator, &.{ "a", "b", "c" }), false);
+    defer model.deinit(allocator);
+    model.applyFilter("", .{});
+    model.moveSelection(2);
+    try std.testing.expectEqualStrings("c", model.selectedItem().?.label);
+
+    // scopes/loading arrive without an item mutation: no anchor was captured yet,
+    // and the selection must still stay on the chosen row
+    try model.setScopes(&.{.{ .prefix = "t", .kind = "tab", .label = "Tabs" }});
+    model.applyFilterKeepSelection("", .{});
+    try std.testing.expectEqual(@as(isize, 2), model.selected);
+    try std.testing.expectEqualStrings("c", model.selectedItem().?.label);
 }
 
 test "selection by id is kept inside a scope" {
