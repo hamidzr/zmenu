@@ -27,6 +27,7 @@ test {
     _ = @import("action_panel.zig");
     _ = @import("config.zig");
     _ = @import("build_version.zig");
+    _ = @import("usage.zig");
 }
 
 // A set must become visible to the UI in one drain, never item by item.

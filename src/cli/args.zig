@@ -190,6 +190,14 @@ pub fn applyArgs(allocator: std.mem.Allocator, args: []const [:0]const u8, confi
             config.corner_radius = try parse.parseSize(try nextValue(args, &i, diag));
             continue;
         }
+        if (std.mem.eql(u8, arg, "--share-usage")) {
+            config.share_usage = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--no-share-usage")) {
+            config.share_usage = false;
+            continue;
+        }
         if (std.mem.eql(u8, arg, "--no-vibrancy")) {
             config.vibrancy = false;
             continue;

@@ -115,6 +115,9 @@ pub fn applyEnv(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *
     if (try envValue(allocator, diag, "GMENU_SHOW_ICONS")) |value| {
         config.show_icons = try parse.parseBool(value);
     }
+    if (try envValue(allocator, diag, "GMENU_SHARE_USAGE")) |value| {
+        config.share_usage = try parse.parseBool(value);
+    }
     if (try envValue(allocator, diag, "GMENU_LIMIT")) |value| {
         config.search.limit = try std.fmt.parseInt(usize, value, 10);
     }

@@ -9,6 +9,7 @@ const test_env = @import("test_env.zig");
 const time_compat = @import("time_compat.zig");
 const exit_codes = @import("exit_codes.zig");
 const io_compat = @import("io_compat.zig");
+const usage = @import("usage.zig");
 
 pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
     const code = try session(config, allocator);
@@ -75,6 +76,7 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     };
     ui.saveCache(allocator, picked);
     io_compat.stdoutPrint("{s}\n", .{picked}) catch return exit_codes.unknown_error;
+    usage.reportItemSelected();
     return exit_codes.no_error;
 }
 

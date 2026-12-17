@@ -62,7 +62,7 @@ printf "alpha\nbravo\ncharlie\n" | zig build run
 If you run without stdin, zmenu exits with an error.
 
 ### Config + CLI
-Supported flags: `--help/-h`, `--version/-V`, `--menu-id/-m`, `--initial-query/-q`, `--restore-query`, `--no-restore-query`, `--search-method/-s`, `--preserve-order/-o`, `--limit`, `--levenshtein-fallback`, `--no-levenshtein-fallback`, `--auto-accept`, `--accept-custom-selection`, `--no-custom-selection`, `--unique/-u`, `--no-unique`, `--terminal`, `--follow-stdin`, `--ipc-only`, `--numeric-selection-mode`, `--no-numeric-selection`, `--show-icons`, `--title/-t`, `--prompt/-p`, `--min-width`, `--min-height`, `--max-width`, `--max-height`, `--row-height`, `--field-height`, `--padding`, `--numeric-column-width`, `--icon-column-width`, `--alternate-rows`, `--background-color`, `--list-background-color`, `--field-background-color`, `--text-color`, `--secondary-text-color`, `--selection-color`, `--corner-radius`, `--no-vibrancy`, `--vibrancy=`, `--init-config`, `--render-bench`, `--startup-profile`.
+Supported flags: `--help/-h`, `--version/-V`, `--menu-id/-m`, `--initial-query/-q`, `--restore-query`, `--no-restore-query`, `--search-method/-s`, `--preserve-order/-o`, `--limit`, `--levenshtein-fallback`, `--no-levenshtein-fallback`, `--auto-accept`, `--accept-custom-selection`, `--no-custom-selection`, `--unique/-u`, `--no-unique`, `--terminal`, `--follow-stdin`, `--ipc-only`, `--numeric-selection-mode`, `--no-numeric-selection`, `--show-icons`, `--title/-t`, `--prompt/-p`, `--min-width`, `--min-height`, `--max-width`, `--max-height`, `--row-height`, `--field-height`, `--padding`, `--numeric-column-width`, `--icon-column-width`, `--alternate-rows`, `--background-color`, `--list-background-color`, `--field-background-color`, `--text-color`, `--secondary-text-color`, `--selection-color`, `--corner-radius`, `--no-vibrancy`, `--vibrancy=`, `--share-usage`, `--no-share-usage`, `--init-config`, `--render-bench`, `--startup-profile`.
 Environment overrides are listed under [Environment variables](#environment-variables).
 Rounded corners (14pt) and a translucent adaptive (`popover`) vibrancy material are on by default; disable
 with `--no-vibrancy` or set `corner_radius`/`vibrancy` in the config file.
@@ -116,6 +116,7 @@ Sizes are floating-point points.
 | `GMENU_NO_NUMERIC_SELECTION` | Legacy alias: true sets mode `off`, false sets `on`; `GMENU_NUMERIC_SELECTION_MODE` wins if both are set | unset |
 | `GMENU_SHOW_ICONS` | Show the item icon column | `false` |
 | `GMENU_LIMIT` | Max matching rows (`0` = no limit) | `0` |
+| `GMENU_SHARE_USAGE` | Anonymous usage counts, see [Usage counts](#usage-counts-opt-in) | `false` |
 
 ### IPC + dynamic items
 zmenu listens on a local Unix socket for dynamic item updates. Protocol v2 accepts an optional
@@ -193,6 +194,17 @@ Use `--binary "$(command -v zmenu)" --ready --accept --profile` to test the inst
 or `--mode ipc --ipc-items` to include dynamic item delivery through `zmenuctl`.
 `zmenu --startup-profile` logs timestamp-only startup stages to stderr, including the first
 accepted text change. See [startup measurements and limits](docs/STARTUP_PERFORMANCE.md).
+
+## Usage counts (opt-in)
+
+Off by default. Turn them on with `share_usage: true` in `config.yaml`, `GMENU_SHARE_USAGE=1`, or `--share-usage`
+(`--no-share-usage` turns them off for a run). When on, zmenu tells us, at most once a day, that it was used, and
+counts each completed selection. It sends the product (`zmenu`), the platform (`cli`) and the zmenu version, in a
+single request to `growth.lbyte.app` with a short timeout, never retried. It sends no account, device or install id,
+no query, item or output text, and we do not store your IP address. Debug builds mark their events as test events.
+`DO_NOT_TRACK` or `CI` set in the environment means zmenu never sends, even when turned on. The only thing kept on
+disk is the date of the last daily count, in `<cache dir>/gmenu/usage-last-active`. Sending runs through `/usr/bin/curl`.
+Design: `docs/adr/0001-native-usage-event.md` in the analytics repo.
 
 ## Support
 

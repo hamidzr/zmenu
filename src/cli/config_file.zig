@@ -47,6 +47,7 @@ const config_key_variants = [_]ConfigKeyVariant{
     .{ .canonical = "selection_color", .camel = "selectionColor" },
     .{ .canonical = "corner_radius", .camel = "cornerRadius" },
     .{ .canonical = "vibrancy", .camel = "" },
+    .{ .canonical = "share_usage", .camel = "shareUsage" },
 };
 
 pub fn loadConfigFile(allocator: std.mem.Allocator, menu_id: [:0]const u8, config: *appconfig.Config, diag: *parse.Diag) !void {
@@ -169,6 +170,7 @@ pub fn defaultConfigText(allocator: std.mem.Allocator, menu_id: [:0]const u8) ![
         \\selection_color: ""
         \\corner_radius: {d}
         \\vibrancy: {}
+        \\share_usage: {}
         \\
     ,
         .{
@@ -201,6 +203,7 @@ pub fn defaultConfigText(allocator: std.mem.Allocator, menu_id: [:0]const u8) ![
             defaults.alternate_rows,
             @as(i64, @intFromFloat(defaults.corner_radius)),
             defaults.vibrancy,
+            defaults.share_usage,
         },
     );
 }
@@ -335,6 +338,10 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
     }
     if (eqKey(key, "vibrancy")) {
         config.vibrancy = try parse.parseBool(value);
+        return;
+    }
+    if (eqKey(key, "share_usage")) {
+        config.share_usage = try parse.parseBool(value);
         return;
     }
     if (eqKey(key, "background_color")) {
@@ -587,4 +594,34 @@ test "--init-config text loads back as the defaults" {
     try std.testing.expect(std.mem.indexOf(u8, text, "limit: 0") != null);
     try applyConfigContents(allocator, &config, &diag, text);
     try std.testing.expectEqualDeep(appconfig.defaults(), config);
+}
+
+test "share_usage is off by default; config key, env var and flags turn it on and off" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try std.testing.expect(!config.share_usage);
+    try std.testing.expect(std.mem.indexOf(u8, try defaultConfigText(allocator, ""), "share_usage: false") != null);
+
+    try applyConfigContents(allocator, &config, &diag, "share_usage: true");
+    try std.testing.expect(config.share_usage);
+    try applyConfigContents(allocator, &config, &diag, "shareUsage: false");
+    try std.testing.expect(!config.share_usage);
+
+    const env = @import("env.zig");
+    const guard = try test_env.Guard.init(allocator, &.{ "GMENU_MENU_ID", "GMENU_TERMINAL_MODE", "GMENU_SHARE_USAGE" });
+    defer guard.restore();
+    test_env.unset("GMENU_MENU_ID");
+    test_env.unset("GMENU_TERMINAL_MODE");
+    test_env.set("GMENU_SHARE_USAGE", "1");
+    try env.applyEnv(allocator, &config, &diag);
+    try std.testing.expect(config.share_usage);
+
+    const args = @import("args.zig");
+    try args.applyArgs(allocator, &.{ "zmenu", "--no-share-usage" }, &config, &diag);
+    try std.testing.expect(!config.share_usage);
+    try args.applyArgs(allocator, &.{ "zmenu", "--share-usage" }, &config, &diag);
+    try std.testing.expect(config.share_usage);
 }

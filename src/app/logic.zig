@@ -6,6 +6,7 @@ const actions = @import("../actions.zig");
 const cache = @import("../cache.zig");
 const io_compat = @import("../io_compat.zig");
 const time_compat = @import("../time_compat.zig");
+const usage = @import("../usage.zig");
 const objc_helpers = @import("objc_helpers.zig");
 const confirm = @import("../confirm.zig");
 const display = @import("../display.zig");
@@ -407,6 +408,7 @@ fn setPlaceholder(app_state: *state.AppState, text: [:0]const u8) void {
 fn outputAndQuit(app_state: *state.AppState, label: []const u8, output: []const u8) noreturn {
     saveCache(app_state, label);
     io_compat.stdoutPrint("{s}\n", .{output}) catch {};
+    usage.reportItemSelected();
     quit(app_state, 0);
 }
 

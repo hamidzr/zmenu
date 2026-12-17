@@ -129,6 +129,11 @@ fn cacheFilePath(allocator: std.mem.Allocator, menu_id: []const u8) ![]const u8 
     return std.fs.path.join(allocator, &.{ dir, "cache.yaml" });
 }
 
+/// the gmenu cache root, shared by all menu ids
+pub fn baseDir(allocator: std.mem.Allocator) ![]const u8 {
+    return cacheDir(allocator, "");
+}
+
 fn cacheDir(allocator: std.mem.Allocator, menu_id: []const u8) ![]const u8 {
     const root = try cacheRoot(allocator);
     const base = try std.fs.path.join(allocator, &.{ root, "gmenu" });

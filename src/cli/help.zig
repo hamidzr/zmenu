@@ -65,6 +65,13 @@ pub const text =
     \\      --selection-color <hex>   Selected row highlight
     \\      --init-config            Write default config and exit
     \\      --startup-profile        Log startup stages to stderr
+    \\      --share-usage            Send anonymous usage counts (off by default; see below)
+    \\      --no-share-usage         Turn them off for this run
+    \\
+    \\Usage counts: off unless you turn them on with --share-usage, GMENU_SHARE_USAGE=1 or
+    \\share_usage: true in config.yaml. When on, zmenu tells us at most once a day that it was
+    \\used and counts each completed selection, sending only the product, platform and version.
+    \\No ids, queries, items or IP storage. DO_NOT_TRACK or CI set means never send.
     \\
 ++ "\n" ++
     "zmenu is free. If it saves you time, tips help: " ++ support_url ++ "\n" ++
@@ -79,7 +86,8 @@ test "help lists every user-facing flag the parser accepts" {
         "--vibrancy=",              "--no-vibrancy",          "--auto-accept",
         "--limit",                  "--unique",               "--no-unique",
         "--numeric-selection-mode", "--terminal",             "--follow-stdin",
-        "--ipc-only",               "--init-config",
+        "--ipc-only",               "--init-config",          "--share-usage",
+        "--no-share-usage",
     }) |flag| {
         try std.testing.expect(std.mem.indexOf(u8, text, flag) != null);
     }

@@ -66,6 +66,8 @@ pub const Config = struct {
     vibrancy: bool,
     render_bench: bool,
     startup_profile: bool,
+    /// opt-in anonymous usage counts, see usage.zig
+    share_usage: bool,
 
     pub fn hasNumericSelectionColumn(self: Config) bool {
         return self.numeric_selection_mode != .off;
@@ -131,5 +133,6 @@ pub fn defaults() Config {
         .vibrancy = true,
         .render_bench = false,
         .startup_profile = false,
+        .share_usage = false,
     };
 }
