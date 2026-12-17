@@ -120,9 +120,10 @@ fn claimDay(allocator: std.mem.Allocator, path: []const u8, day: []const u8) boo
 /// stdio is discarded, the timeout is short, and nothing waits for the child
 fn curlTransport(body: []const u8) void {
     const argv = [_][]const u8{
-        "/usr/bin/curl", "--silent", "--output", "/dev/null",                      "--max-time", "3",
-        "--request",     "POST",     "--header", "content-type: application/json", "--data",     body,
-        url,
+        // -q first: curl ignores the user's ~/.curlrc (proxy, headers, extra output)
+        "/usr/bin/curl", "-q",    "--silent",  "--output", "/dev/null", "--max-time",                     "3",
+        "--user-agent",  "zmenu", "--request", "POST",     "--header",  "content-type: application/json", "--data",
+        body,            url,
     };
     _ = std.process.spawn(io_compat.globalIo(), .{
         .argv = &argv,
