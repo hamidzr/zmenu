@@ -98,5 +98,8 @@ pub fn currentQuery(app_state: *AppState) []const u8 {
 pub fn rowKey(model: *const menu.Model, row: usize) u64 {
     const item = model.rowItem(row);
     const expanded = model.rows.items[row].expanded;
-    return confirm.keyOf(item.id orelse item.label, if (expanded) |e| e.arg else null);
+    // rows without ids (and action panel rows, which never have one) use their
+    // list index so duplicate labels are distinct confirmation targets
+    const ordinal: usize = if (item.id != null) 0 else item.index;
+    return confirm.keyOfRow(item.id orelse item.label, if (expanded) |e| e.arg else null, ordinal);
 }

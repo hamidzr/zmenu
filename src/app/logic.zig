@@ -303,7 +303,7 @@ fn acceptFromPanel(app_state: *state.AppState, panel: *action_panel.Panel, reque
         spec = resolved.confirm;
     }
     if (spec) |wanted| {
-        const key = if (panel.model.selectedRow()) |row| state.rowKey(&panel.model, row) else confirm.keyOf(panel.label, null);
+        const key = if (panel.model.selectedRow()) |row| state.rowKey(&panel.model, row) else confirm.keyOfRow(panel.label, null, 0);
         if (needsConfirm(app_state, key, chosen, wanted)) return;
     }
     switch (accept.decideHeld(app_state.allocator, panel.held(), app_state.config.ipc_only, panel.saved_query, chosen)) {

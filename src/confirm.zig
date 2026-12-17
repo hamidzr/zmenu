@@ -40,13 +40,34 @@ pub fn fromValue(value: ?std.json.Value) ?Spec {
 
 /// identity of a list row: its item id (else label), plus the template argument
 pub fn keyOf(id_or_label: []const u8, arg: ?[]const u8) u64 {
+    return keyOfRow(id_or_label, arg, 0);
+}
+
+/// identity of one row. `ordinal` separates rows that share a label (rows
+/// without an id use their list index); lengths are framed so a NUL in an id
+/// cannot alias a template argument.
+pub fn keyOfRow(id_or_label: []const u8, arg: ?[]const u8, ordinal: usize) u64 {
     var hasher = std.hash.Wyhash.init(0);
-    hasher.update(id_or_label);
+    addField(&hasher, id_or_label);
     if (arg) |text| {
-        hasher.update("\x00");
-        hasher.update(text);
+        hasher.update(&.{1});
+        addField(&hasher, text);
+    } else {
+        hasher.update(&.{0});
     }
+    addU64(&hasher, @intCast(ordinal));
     return hasher.final();
+}
+
+fn addField(hasher: *std.hash.Wyhash, text: []const u8) void {
+    addU64(hasher, @intCast(text.len));
+    hasher.update(text);
+}
+
+fn addU64(hasher: *std.hash.Wyhash, value: u64) void {
+    var buf: [8]u8 = undefined;
+    std.mem.writeInt(u64, &buf, value, .little);
+    hasher.update(&buf);
 }
 
 const prompt_cap = 256;
@@ -233,6 +254,12 @@ test "template rows with different arguments are different rows" {
     try std.testing.expect(keyOf("g", "weather") != keyOf("g", "news"));
     try std.testing.expect(keyOf("g", null) != keyOf("g", ""));
     try std.testing.expectEqual(keyOf("x", null), keyOf("x", null));
+}
+
+test "rows with the same label or a NUL-separated id do not share a key" {
+    try std.testing.expect(keyOfRow("Open", null, 0) != keyOfRow("Open", null, 1));
+    try std.testing.expect(keyOf("ab\x00c", null) != keyOf("ab", "c"));
+    try std.testing.expect(keyOf("ab\x00", null) != keyOf("ab", ""));
 }
 
 test "a prompt with embedded NUL shows U+FFFD instead of ending early" {
