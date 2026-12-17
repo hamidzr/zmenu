@@ -3,6 +3,74 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2026-12-16: Ember improve round 3 (Linux host, plain-Zig modules)
+
+Focus: bugs and broken functionality after round 2, each reproduced with a
+failing test or scratch probe before the fix. Plain suite ran in the same
+scratch copy with the macOS-only stat code in `ipc.zig`/`pid.zig` stubbed;
+both test roots pass (68 search, 306 other), `zig fmt --check src/` clean on
+the real worktree. Above the cutline, in rank order:
+
+1. **A moved selection reset to the top on meta-only updates** (ui-ux).
+   `applyFilterKeepSelection` only kept the selection when an item mutation
+   had captured an anchor; an IPC scope/loading message (or an update with no
+   surviving items) reaches it with `moved` set and no anchor, so the chosen
+   row jumped to 0. It now captures the anchor before refiltering. Evidence:
+   probe selecting row 2, setting scopes and calling
+   `applyFilterKeepSelection` left selected at 0 though the item was still
+   present; regression test in `src/menu.zig`. Done in `ec40bad`.
+2. **Confirm keys aliased duplicate rows and NUL-separated ids** (safety).
+   `confirm.keyOf` hashed id plus an optional NUL+arg concat, so an item id
+   `ab\u0000c` without an arg and a template row with id `ab` and arg `c`
+   had the same key; panel rows and id-less list rows with the same label
+   also shared a key, letting a pending confirmation carry to a different row
+   and accepting it on one Enter. `keyOfRow` now frames lengths and takes a
+   row ordinal; `state.rowKey` passes the item index for id-less rows
+   (including action panel rows). Evidence: key equality probe and new tests
+   in `src/confirm.zig`. Evidence: the old hash input for both colliding
+   rows is the same bytes (`ab` + NUL + `c`). Done in `135b377`.
+3. **`--limit` showed the uncapped match count in the header counter**
+   (reliability). With 30 items and `--limit 5` the list showed 5 rows while
+   the counter read `30 / 30`: `Model.match_count` recorded all matches
+   instead of the limited `regular` rows. It now reports the shown rows.
+   Evidence: probe printed `rows=5 match_count=30 total=30`; regression test
+   in `src/menu.zig` includes a scoped case. Done in `78e3b22`.
+4. **A NUL in a scope label truncated the counter** (reliability). Scope
+   labels come from IPC JSON and go to AppKit as a C string; `counterText`
+   copied them raw, so `a\u0000b` ended the label early and hid the counts.
+   NUL now becomes U+FFFD inside the 40-byte label budget. Evidence: probe of
+   `display.counterText("a\0b", 3, 4)` returned bytes containing 0; test and
+   long-label budget check in `src/display.zig`. Done in `6608d6f`.
+5. **Terminal auto-accept cleared the tty even though no menu was drawn**
+   (ui-ux). `session` skipped `render` for an auto-accepted singleton but
+   still wrote `ESC[2J ESC[H` to `/dev/tty`, wiping the caller's terminal.
+   The clear now runs only for an interactive menu. Evidence: pty probe under
+   `script` with `--auto-accept` and one item emitted the clear before the
+   pick; after the fix it emits only the pick, while interactive accept still
+   clears after drawing. Done in `af75d34`.
+
+Probes that found nothing: `rank.tokenPositions`/`tokenScore` invariant over
+64 random labels x 200 random tokens and `score.sahilmPositions`/
+`sahilmScore` invariant over 2,000 random pairs (0 mismatches both).
+Terminal changes also passed the pty scratch-binary checks described above.
+macOS remains the place to re-verify the Objective-C build and AppKit layer
+with `just check` and `just snapshot`.
+
+Below the cutline:
+
+6. **Action-only items cannot open the Cmd+K panel** (`src/action_panel.zig`).
+   `Panel.create` rejects items with no `actions` list while
+   `actions.isActionable` and IPC_PROTOCOL describe the panel as primary
+   action plus one row per action. Product call whether a primary-only item
+   should open it; no AppKit test root on this host.
+7. **`calc.evaluate` trims only space and tab, not CR/LF** (`src/calc.zig`).
+   A trailing newline in an argv/config initial query skips calculation;
+   normally typed input cannot contain one, so left as a small cleanup.
+8. **Over-long CSI sequences leave their final byte as a typed key**
+   (`src/terminal.zig`). `decodeCsi` stops at 16 bytes and returns `.none`
+   without consuming the terminating byte, which can then be typed as a
+   character; malformed keyboard input only.
+
 ## 2026-12-13: Ember improve round 2 (Linux host, plain-Zig modules)
 
 Focus: new evidence-backed bugs after the 2026-12-12 round, each reproduced
