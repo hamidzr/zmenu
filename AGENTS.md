@@ -26,6 +26,7 @@
 - Build artifacts land in `zig-out/` with cache data in `.zig-cache/`.
 - `README.md` documents runtime behavior and CLI options; `IPC_PROTOCOL.md` defines framing and item schema; `docs/KEYBINDINGS.md` lists key handling.
 - `TODO.md` is the live gmenu-parity backlog. `PLAN.md`, `GMENU_V1_PLAN.md`, and `docs/ZMENU_IPC_ONLY_REQUIREMENTS.md` are historical planning/parity inventories; verify against code before trusting them. `tasks/lessons.md` holds project lessons.
+- `docs/adr/` records architecture decisions (0001: stay on AppKit, no GPUI or cross-platform port).
 
 ## Build, Test, and Development Commands
 
