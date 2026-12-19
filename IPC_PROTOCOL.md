@@ -59,7 +59,7 @@ Version 3 is a superset of version 2. zmenu accepts both; every v3 field is opti
 - `subtitle`: dim text drawn after the label on the same row, separated by two spaces. It is tail-truncated before the label is. It is searched as if appended to the label and highlighted.
 - `detail`: short right-aligned dim text (for example "Space 3", "5m", "Tab"). At most about 30% of the row width, tail-truncated. Not searched.
 - `keywords`: searched, never shown.
-- `kind`: item category used by scopes (for example `window`, `tab`, `app`, `tmux`, `t3`, `file`, `setting`, `action`, `uri`, `clipboard`, `ext`, `status`, `search`, `calc`).
+- `kind`: item category used by scopes (for example `window`, `tab`, `app`, `tmux`, `t3`, `file`, `setting`, `action`, `uri`, `clipboard`, `ext`, `status`, `search`, `calc`, `chat`, `contact`).
 - `prefix`, `fallback`, `calc`: template items (below).
 - `action`: label of the plain-Enter action (default "Open"). `actions`: list of `{ "mods": "cmd", "label": "...", "confirm": "..." }` alternates; `mods` is the canonical `+`-joined subset in the order ctrl, alt, shift, cmd (any order and case is accepted on input). `confirm` (on the item or an action): a string prompt or `true` for the default prompt (the return glyph plus "again to confirm"). See "Actions" below.
 - Extra fields on item objects are preserved for IPC-only output.
@@ -82,6 +82,8 @@ Row order: calc rows, active prefix rows, regular matches, then fallbacks when t
 ### Scopes
 
 `{ "prefix": "t", "kind": "tab", "label": "Tabs" }`. When the query starts with the scope prefix followed by one space (prefix compared ASCII case-insensitive), only regular items with `kind == scope.kind` are candidates and the search text is the remainder. The counter reads "Tabs · n / total", where total counts the scope's items. `label` falls back to `kind`. The first matching scope wins, and scopes take precedence over prefix template items with the same leading token. While a scope is active, template items are hidden.
+
+An optional `"exclusive": true` keeps items of the scope's kind out of plain queries: they are searched only while that scope is active, and the plain counter total leaves them out. A scope with an empty prefix or kind never hides anything. Builds before this field ignore it and search those items in plain queries too.
 
 ## Behavior
 

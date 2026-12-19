@@ -12,6 +12,8 @@ pub const Scope = struct {
     prefix: []const u8,
     kind: []const u8,
     label: []const u8 = "",
+    /// items of `kind` are searched only under this prefix, never by a plain query
+    exclusive: bool = false,
 };
 
 /// an alternate action of an item; parsed and kept, not acted on yet

@@ -205,6 +205,8 @@ pub const Model = struct {
     scope_arena: std.heap.ArenaAllocator,
     /// the scope the query selected, and the items of its kind
     active_scope: ?usize = null,
+    /// set when a plain query searched `scoped`: exclusive scopes hid some kinds
+    plain_filtered: bool = false,
     scoped: std.ArrayList(usize),
     /// bytes of the query before the searched text (a scope's prefix)
     search_offset: usize = 0,
@@ -353,18 +355,33 @@ pub const Model = struct {
     }
 
     /// Picks the scope the query starts with, if any, and returns the items to
-    /// search: those of the scope's kind, else every regular item.
+    /// search: those of the scope's kind, else every regular item whose kind no
+    /// exclusive scope claims.
     fn selectScope(self: *Model, query: []const u8) []const usize {
         self.active_scope = null;
         self.search_offset = 0;
+        self.plain_filtered = false;
         self.scoped.clearRetainingCapacity();
-        const hit = scope.match(self.scopes, query) orelse return self.candidates.items;
+        const hit = scope.match(self.scopes, query) orelse return self.plainCandidates();
         self.active_scope = hit.index;
         self.search_offset = query.len - hit.rest.len;
         const kind = self.scopes[hit.index].kind;
         for (self.candidates.items) |item_index| {
             const item_kind = self.items[item_index].kind orelse continue;
             if (std.mem.eql(u8, item_kind, kind)) self.scoped.appendAssumeCapacity(item_index);
+        }
+        return self.scoped.items;
+    }
+
+    /// regular items minus those only an exclusive scope searches
+    fn plainCandidates(self: *Model) []const usize {
+        if (!scope.anyExclusive(self.scopes)) return self.candidates.items;
+        self.plain_filtered = true;
+        for (self.candidates.items) |item_index| {
+            if (self.items[item_index].kind) |kind| {
+                if (scope.hidesKind(self.scopes, kind)) continue;
+            }
+            self.scoped.appendAssumeCapacity(item_index);
         }
         return self.scoped.items;
     }
@@ -392,6 +409,7 @@ pub const Model = struct {
                 .prefix = try arena.dupe(u8, source.prefix),
                 .kind = try arena.dupe(u8, source.kind),
                 .label = try arena.dupe(u8, source.label),
+                .exclusive = source.exclusive,
             };
         }
         self.scopes = copy;
@@ -455,7 +473,7 @@ pub const Model = struct {
     /// Items the "n / total" counter counts: the regular items, or those of the
     /// active scope; template items never count. Valid after a filter.
     pub fn counterTotal(self: *const Model) usize {
-        if (self.active_scope != null) return self.scoped.items.len;
+        if (self.active_scope != null or self.plain_filtered) return self.scoped.items.len;
         return self.candidates.items.len;
     }
 
@@ -466,6 +484,7 @@ pub const Model = struct {
         // the scoped list indexes the old items; drop it until the next filter
         self.scoped.clearRetainingCapacity();
         self.active_scope = null;
+        self.plain_filtered = false;
         self.search_offset = 0;
         for (self.items, 0..) |item, index| {
             if (item.template == .none) {
@@ -1290,6 +1309,35 @@ test "selection by id is kept inside a scope" {
     try model.prependItems(allocator, &.{kindItem("t0", "New Gmail tab", "tab")});
     model.applyFilterKeepSelection("t gmail", .{});
     try std.testing.expectEqualStrings("t1", model.selectedItem().?.id.?);
+}
+
+test "an exclusive scope's kind is searched only under its prefix" {
+    const allocator = std.testing.allocator;
+    var model = try scopedModel(allocator);
+    defer model.deinit(allocator);
+    try model.prependItems(allocator, &.{kindItem("c1", "Gmail Support", "contact")});
+    try model.setScopes(&.{
+        .{ .prefix = "t", .kind = "tab", .label = "Tabs" },
+        .{ .prefix = "tg", .kind = "contact", .label = "Telegram", .exclusive = true },
+    });
+
+    model.applyFilter("gmail", .{});
+    for (0..model.rowCount()) |row| {
+        try std.testing.expect(!std.mem.eql(u8, "Gmail Support", model.rowLabel(row)));
+    }
+    // the counter total leaves the hidden contact out too
+    try std.testing.expectEqual(@as(usize, 5), model.counterTotal());
+
+    model.applyFilter("tg gmail", .{});
+    try expectRows(&model, &.{"Gmail Support"});
+    try std.testing.expectEqualStrings("Telegram", model.scopeLabel().?);
+    try std.testing.expectEqual(@as(usize, 1), model.counterTotal());
+
+    // dropping the scope makes the contact a plain item again
+    try model.setScopes(&.{});
+    model.applyFilter("gmail support", .{});
+    try std.testing.expectEqualStrings("Gmail Support", model.rowLabel(0));
+    try std.testing.expectEqual(@as(usize, 6), model.counterTotal());
 }
 
 test "an items update drops stale scope state until the next filter" {
