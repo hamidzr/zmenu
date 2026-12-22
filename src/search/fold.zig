@@ -25,6 +25,13 @@ const ligatures = [_]struct { cp: u21, text: []const u8 }{
     .{ .cp = 0x133, .text = "ij" },
     .{ .cp = 0x152, .text = "OE" },
     .{ .cp = 0x153, .text = "oe" },
+    .{ .cp = 0x1E2, .text = "AE" },
+    .{ .cp = 0x1E3, .text = "ae" },
+    .{ .cp = 0x1FC, .text = "AE" },
+    .{ .cp = 0x1FD, .text = "ae" },
+    .{ .cp = 0x1FE, .text = "O" },
+    .{ .cp = 0x1FF, .text = "o" },
+    .{ .cp = 0x1E9E, .text = "SS" },
 };
 
 const table_len = last_cp - first_cp + 1;
@@ -35,7 +42,9 @@ const table: [table_len][]const u8 = blk: {
     for (&t, 0..) |*slot, i| {
         slot.* = if (spec[i] == '.') "" else spec[i..][0..1];
     }
-    for (ligatures) |lig| t[lig.cp - first_cp] = lig.text;
+    for (ligatures) |lig| {
+        if (lig.cp <= last_cp) t[lig.cp - first_cp] = lig.text;
+    }
     break :blk t;
 };
 
@@ -88,6 +97,9 @@ fn Block(comptime first: u21, comptime last: u21) type {
             while (it.nextCodepoint()) |cp| {
                 const text = it.nextCodepointSlice().?;
                 if (cp >= first and cp <= last) t[cp - first] = text;
+            }
+            for (ligatures) |lig| {
+                if (lig.cp >= first and lig.cp <= last) t[lig.cp - first] = lig.text;
             }
             break :blk t;
         };
@@ -259,6 +271,7 @@ test "folds Greek, Cyrillic and more Latin the same composed or decomposed" {
         .{ "H\u{E0} N\u{1ED9}i", "Ha Noi" },
         .{ "Ha\u{300} No\u{323}\u{302}i", "Ha Noi" },
         .{ "Bra\u{219}ov", "Brasov" },
+        .{ "STRA\u{1E9E}E \u{1FD}on", "STRASSE aeon" },
         .{ "\u{419}\u{41E}\u{413}\u{401}", "\u{438}\u{43E}\u{433}\u{435}" },
         .{ "\u{438}\u{306}\u{43E}\u{433}\u{435}\u{308}", "\u{438}\u{43E}\u{433}\u{435}" },
         .{ "\u{39F}\u{394}\u{39F}\u{3A3}", "\u{3BF}\u{3B4}\u{3BF}\u{3C3}" },
