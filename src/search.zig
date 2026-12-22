@@ -54,13 +54,23 @@ fn matchTexts(texts: []const []const u8, trimmed: []const u8, opts: Options, mat
         .fuzzy1 => fuzzy.fuzzyScoreSearch(texts, trimmed, opts.preserve_order, matches),
     }
 
-    if (opts.levenshtein_fallback and matches.items.len < 3) {
-        levenshtein.appendFallbackMatches(texts, trimmed, matches);
-        std.mem.sort(Match, matches.items, {}, fuzzy.scoreDescIndexAsc);
-    }
+    appendSuggestions(texts, trimmed, opts, matches);
     if (opts.preserve_order) {
         std.mem.sort(Match, matches.items, {}, fuzzy.indexAsc);
     }
+}
+
+fn wantsSuggestions(opts: Options, matches: *const std.ArrayList(Match)) bool {
+    return opts.levenshtein_fallback and matches.items.len < 3;
+}
+
+/// Adds typo suggestions, closest first, after the matches already found. Those
+/// keep their place whatever they scored: fuzzy1 scores can be negative.
+fn appendSuggestions(texts: []const []const u8, trimmed: []const u8, opts: Options, matches: *std.ArrayList(Match)) void {
+    if (!wantsSuggestions(opts, matches)) return;
+    const found = matches.items.len;
+    levenshtein.appendFallbackMatches(texts, trimmed, matches);
+    std.mem.sort(Match, matches.items[found..], {}, fuzzy.scoreDescIndexAsc);
 }
 
 /// Like `filterIndices` for items searched by label, subtitle and keywords.
@@ -88,10 +98,9 @@ pub fn filterDocs(
         switch (opts.method) {
             .fuzzy, .default => {
                 fuzzy.fuzzyDocSearch(docs, candidates, trimmed, matches);
-                if (opts.levenshtein_fallback and matches.items.len < 3) {
+                if (wantsSuggestions(opts, matches)) {
                     fillView(view, docs, candidates, .label);
-                    levenshtein.appendFallbackMatches(view.items, trimmed, matches);
-                    std.mem.sort(Match, matches.items, {}, fuzzy.scoreDescIndexAsc);
+                    appendSuggestions(view.items, trimmed, opts, matches);
                 }
                 if (opts.preserve_order) std.mem.sort(Match, matches.items, {}, fuzzy.indexAsc);
             },
@@ -555,4 +564,25 @@ test "levenshtein fallback adds no duplicate indexes" {
     try std.testing.expectEqual(@as(usize, 3), out.items.len);
     try std.testing.expectEqual(@as(usize, 1), out.items[0]);
     for (out.items, 0..) |a, i| for (out.items[i + 1 ..]) |b| try std.testing.expect(a != b);
+}
+
+/// labels in the order `query` lists them
+fn expectOrderWith(labels: []const []const u8, query: []const u8, opts: Options, expected: []const usize) !void {
+    var matches = std.ArrayList(Match).empty;
+    var out = std.ArrayList(usize).empty;
+    defer matches.deinit(std.testing.allocator);
+    defer out.deinit(std.testing.allocator);
+    try matches.ensureTotalCapacity(std.testing.allocator, labels.len);
+    try out.ensureTotalCapacity(std.testing.allocator, labels.len);
+    filterIndices(labels, query, opts, &matches, &out);
+    try std.testing.expectEqualSlices(usize, expected, out.items);
+}
+
+test "typo suggestions rank below real matches in every method" {
+    // fuzzy1 takes the label length off the score, so a long label's real match
+    // scores below the -1 of a one-typo suggestion
+    const labels = [_][]const u8{ "raport", "a long folder name kept for the quarterly planning report archive" };
+    for ([_]SearchMethod{ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
+        try expectOrderWith(&labels, "report", .{ .method = method }, &.{ 1, 0 });
+    }
 }
