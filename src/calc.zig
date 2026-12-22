@@ -33,15 +33,50 @@ pub fn evaluate(text: []const u8) ?f64 {
     parser.skipSpace();
     if (parser.pos != parser.src.len) return null;
     if (parser.binary_ops == 0) return null;
-    return finite(value) catch null;
+    return value.v;
 }
 
-/// a + b, but 0 when they cancel down to rounding noise (0.1+0.2-0.3)
-fn sum(a: f64, b: f64) f64 {
-    const result = a + b;
-    const noise = 4 * std.math.floatEps(f64) * @max(@abs(a), @abs(b));
-    return if (@abs(result) <= noise) 0 else result;
-}
+/// a value and a bound on the rounding error it carries
+const Value = struct {
+    v: f64,
+    err: f64 = 0,
+
+    /// integers up to 2^53 are exact
+    fn rounded(v: f64, carried: f64) Value {
+        const exact = @trunc(v) == v and @abs(v) <= 1 << 53;
+        return .{ .v = v, .err = carried + if (exact) 0 else std.math.floatEps(f64) * @abs(v) };
+    }
+
+    /// 0 when fractions cancel down to rounding noise (0.1+0.2-0.3)
+    fn add(a: Value, b: Value) Value {
+        const sum = rounded(a.v + b.v, a.err + b.err);
+        const integers = @trunc(a.v) == a.v and @trunc(b.v) == b.v;
+        return if (!integers and @abs(sum.v) <= sum.err) .{ .v = 0 } else sum;
+    }
+
+    fn negate(a: Value) Value {
+        return .{ .v = -a.v, .err = a.err };
+    }
+
+    fn mul(a: Value, b: Value) Value {
+        return rounded(a.v * b.v, @abs(a.v) * b.err + @abs(b.v) * a.err);
+    }
+
+    fn div(a: Value, b: Value) Value {
+        const v = a.v / b.v;
+        return rounded(v, (a.err + @abs(v) * b.err) / @abs(b.v));
+    }
+
+    fn rem(a: Value, b: Value) Value {
+        return .{ .v = @rem(a.v, b.v), .err = a.err + @abs(a.v / b.v) * b.err };
+    }
+
+    /// first order in the base's error; the exponent's is ignored
+    fn pow(a: Value, b: Value) Value {
+        const v = std.math.pow(f64, a.v, b.v);
+        return rounded(v, if (a.err == 0) 0 else @abs(v * b.v / a.v) * a.err);
+    }
+};
 
 const Parser = struct {
     src: []const u8,
@@ -64,7 +99,7 @@ const Parser = struct {
         self.depth += 1;
     }
 
-    fn expr(self: *Parser) ParseError!f64 {
+    fn expr(self: *Parser) ParseError!Value {
         try self.enter();
         defer self.depth -= 1;
         var value = try self.term();
@@ -74,11 +109,11 @@ const Parser = struct {
             self.pos += 1;
             self.binary_ops += 1;
             const rhs = try self.term();
-            value = try finite(sum(value, if (op == '+') rhs else -rhs));
+            value = try finite(value.add(if (op == '+') rhs else rhs.negate()));
         }
     }
 
-    fn term(self: *Parser) ParseError!f64 {
+    fn term(self: *Parser) ParseError!Value {
         var value = try self.unary();
         while (true) {
             const op = self.peek();
@@ -87,20 +122,20 @@ const Parser = struct {
             self.binary_ops += 1;
             const rhs = try self.unary();
             value = try finite(switch (op) {
-                '*' => value * rhs,
-                '/' => value / rhs,
-                else => @rem(value, rhs),
+                '*' => value.mul(rhs),
+                '/' => value.div(rhs),
+                else => value.rem(rhs),
             });
         }
     }
 
-    fn unary(self: *Parser) ParseError!f64 {
+    fn unary(self: *Parser) ParseError!Value {
         try self.enter();
         defer self.depth -= 1;
         switch (self.peek()) {
             '-' => {
                 self.pos += 1;
-                return -(try self.unary());
+                return (try self.unary()).negate();
             },
             '+' => {
                 self.pos += 1;
@@ -110,16 +145,16 @@ const Parser = struct {
         }
     }
 
-    fn power(self: *Parser) ParseError!f64 {
+    fn power(self: *Parser) ParseError!Value {
         const base = try self.atom();
         if (self.peek() != '^') return base;
         self.pos += 1;
         self.binary_ops += 1;
         const exponent = try self.unary();
-        return finite(std.math.pow(f64, base, exponent));
+        return finite(base.pow(exponent));
     }
 
-    fn atom(self: *Parser) ParseError!f64 {
+    fn atom(self: *Parser) ParseError!Value {
         if (self.peek() == '(') {
             self.pos += 1;
             const value = try self.expr();
@@ -127,7 +162,7 @@ const Parser = struct {
             self.pos += 1;
             return value;
         }
-        return self.number();
+        return .rounded(try self.number(), 0);
     }
 
     /// digits with single "_" between them; false when there are none
@@ -168,8 +203,8 @@ const Parser = struct {
     }
 };
 
-fn finite(value: f64) ParseError!f64 {
-    if (!std.math.isFinite(value)) return error.Invalid;
+fn finite(value: Value) ParseError!Value {
+    if (!std.math.isFinite(value.v)) return error.Invalid;
     return value;
 }
 
@@ -463,7 +498,7 @@ test "evaluate and format together" {
 }
 
 test "sums that cancel out are zero, not float noise" {
-    for ([_][]const u8{ "0.1+0.2-0.3", "0.3-0.1*3", "1.1+2.2-3.3", "0.3-0.1-0.2" }) |query| {
+    for ([_][]const u8{ "0.1+0.2-0.3", "0.3-0.1*3", "1.1+2.2-3.3", "0.3-0.1-0.2", "100.1-100-0.1", "(20.1-20)-0.1", "10.3-10-0.3" }) |query| {
         try std.testing.expectEqual(@as(f64, 0), evaluate(query).?);
     }
     try std.testing.expectEqual(null, evaluate("1/(0.1+0.2-0.3)"));
@@ -471,4 +506,12 @@ test "sums that cancel out are zero, not float noise" {
     try std.testing.expect(evaluate("1.00000001-1").? > 0);
     var buf: [format_buf_len]u8 = undefined;
     try std.testing.expectEqualStrings("1e-20", format(&buf, evaluate("0.00000000000000000003-0.00000000000000000002").?));
+    // integers are never noise
+    const integers = [_]struct { []const u8, f64 }{
+        .{ "1766400000000001-1766400000000000", 1 },
+        .{ "9007199254740991-9007199254740990", 1 },
+        .{ "2^53-(2^53-7)", 7 },
+        .{ "10^16+4-10^16", 4 },
+    };
+    for (integers) |case| try std.testing.expectEqual(case[1], evaluate(case[0]).?);
 }
