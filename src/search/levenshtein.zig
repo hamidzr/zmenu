@@ -35,7 +35,7 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matc
         }
         if (already_matched) continue;
         var distance = bestWordDistance(query, label, row_buffer, ignore_case);
-        if (several_words) distance = @min(distance, tokensDistance(query, label, row_buffer, ignore_case));
+        if (several_words) distance = @min(distance, tokensDistance(query, label, row_buffer));
         if (distance <= levenshtein_distance_threshold) {
             matches.appendAssumeCapacity(.{
                 .index = idx,
@@ -50,18 +50,20 @@ fn isWordByte(c: u8) bool {
 }
 
 /// Total distance of the query's space-separated words, maxInt past the
-/// threshold. A word the label contains costs nothing; a short one has to be there.
-fn tokensDistance(query: []const u8, label: []const u8, row: []usize, ignore_case: bool) usize {
+/// threshold or when no word has a typo. A word the label contains costs
+/// nothing; short words and numbers have to be there as typed.
+fn tokensDistance(query: []const u8, label: []const u8, row: []usize) usize {
     const miss = std.math.maxInt(usize);
     var total: usize = 0;
     var tokens = std.mem.tokenizeScalar(u8, query, ' ');
     while (tokens.next()) |token| {
         if (util.containsInsensitive(label, token)) continue;
-        if (token.len < min_query_len) return miss;
-        total +|= bestWordDistance(token, label, row, ignore_case);
+        if (token.len < min_query_len or std.mem.indexOfAny(u8, token, "0123456789") != null) return miss;
+        total +|= bestWordDistance(token, label, row, !util.hasUpperAscii(token));
         if (total > levenshtein_distance_threshold) return miss;
     }
-    return total;
+    // all words present is not a typo; the search method already ruled on those
+    return if (total == 0) miss else total;
 }
 
 /// smallest distance from the query to any word of the label; row needs
