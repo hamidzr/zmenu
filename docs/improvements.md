@@ -3,6 +3,59 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2026-12-23: improve round (macOS, headless)
+
+Focus: search and ranking, then choosing the wrong item, then settings that do
+not stick. Each bug was reproduced with a failing test before its fix. Three
+independent review passes; their findings are folded in as follow-up commits.
+No window was shown, so AppKit behavior needs the live check in item 8.
+
+1. **Non-Latin and decomposed text was missed** (search). Folding covered only
+   Latin-1 and Latin Extended-A: lowercase Cyrillic or Greek missed capitalized
+   labels, `ha noi` missed its Vietnamese spelling, `cafes` missed a label with
+   a separate accent mark. Table printed by `scripts/fold_pairs.py`. Done in
+   `7246a56`, `2761c9f`.
+2. **Typo suggestions could outrank a real match** (search). With `fuzzy1` a
+   long label's real match scores below -1, so `raport` came first for
+   `report`. Done in `9337a95`.
+3. **An update moved the selection between same-named items** (wrong accept).
+   Id-less items were found again by label alone, so Enter returned another
+   item's payload. The anchor follows the item index; after a `set` it uses the
+   position among same-named rows. Done in `b47b114`, `af57b53`, `c2292b0`.
+4. **An unreachable exclusive scope hid its items for good** (search, in
+   `21e2617`). Done in `2e0df5a`.
+5. **A typo in a longer query found nothing** (search). `chorme` suggested
+   Google Chrome, `google chorme` did not. In such queries numbers are never treated as typos.
+   Done in `bf81cd3`, `4a56f08`, `049ae42`.
+6. **Unquoted hex colors and `C#` were cut in the config file** (settings).
+   `text_color: #112233` was silently ignored. Done in `000d254`, `aae21d9`,
+   `d9ef70a`.
+7. **The calculator showed float noise** (wrong result). `0.1+0.2-0.3` gave
+   5.55e-17. Values carry an error bound. Done in `9e8eedd`, `09ff1f3`,
+   `c00615f`, `bc96368`. 40,000 random sums against exact fractions: 17,796 wrong
+   before, 1,798 after, none newly wrong.
+
+Load time and memory: 200k items load into the model in 6.5 ms, a keystroke
+filters them in 9 to 20 ms, peak 117 MB. Nothing worth fixing found.
+
+Below the cutline:
+
+8. **Live check** (needs a visible menu). Bold match highlighting on a label
+   with a separate accent mark; selection staying put while an IPC client
+   streams same-named items.
+9. **A typo suggestion hides fallback rows and custom selection**, since both
+   need zero matches. Recommended: keep fallback rows visible under suggestions.
+   Product call.
+10. **`--auto-accept` can take a lone typo suggestion** (from reading the code).
+    Recommended: only accept real matches. Product call.
+11. **Accepting a label over 64 KiB loses the restored query**: `cache.load`
+    fails with StreamTooLong. Rare; recommended: do not store such a selection.
+12. **Malformed unquoted colors (`text_color: #abc`) are ignored silently**,
+    while the flag reports an error. Recommended: report them; it would stop
+    configs that load today.
+13. **Not folded**: decomposed Japanese and Korean, capitals of other scripts
+    such as Armenian.
+
 ## 2026-12-16: Ember improve round 3 (Linux host, plain-Zig modules)
 
 Focus: bugs and broken functionality after round 2, each reproduced with a
