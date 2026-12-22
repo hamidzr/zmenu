@@ -60,6 +60,8 @@ const Anchor = struct {
     key: []u8,
     by_id: bool,
     row: usize,
+    /// index of the item, null once a set replaced them all
+    item: ?usize,
     /// how many rows above it match the key too: labels need not be unique
     ordinal: usize,
 };
@@ -331,7 +333,7 @@ pub const Model = struct {
         const row = self.selectedRow() orelse return;
         const item = self.items[self.rows.items[row].item];
         const key = self.allocator.dupe(u8, item.id orelse item.label) catch return;
-        var anchor: Anchor = .{ .key = key, .by_id = item.id != null, .row = row, .ordinal = 0 };
+        var anchor: Anchor = .{ .key = key, .by_id = item.id != null, .row = row, .item = self.rows.items[row].item, .ordinal = 0 };
         for (self.rows.items[0..row]) |above| {
             if (anchorMatches(anchor, self.items[above.item])) anchor.ordinal += 1;
         }
@@ -543,8 +545,9 @@ pub const Model = struct {
     }
 
     /// items changed under an unchanged query: if the user moved the
-    /// selection, keep it on the same item (id, else label and which of the rows
-    /// with that label), else on the same row clamped; otherwise select the top row
+    /// selection, keep it on the same item (after a set: same id, else label and
+    /// which of the rows with that label), else on the same row clamped;
+    /// otherwise select the top row
     pub fn applyFilterKeepSelection(self: *Model, query: []const u8, opts: search.Options) void {
         // meta-only updates (scopes, loading) reach this without touching items,
         // so no item mutation captured the anchor yet
@@ -558,6 +561,13 @@ pub const Model = struct {
         }
         self.selected = 0;
         const anchor = self.anchor orelse return;
+        if (anchor.item) |index| {
+            for (self.rows.items, 0..) |row_data, row| {
+                if (row_data.item != index) continue;
+                self.selected = @intCast(row);
+                return;
+            }
+        }
         self.selected = @intCast(@min(anchor.row, count - 1));
         var ordinal: usize = 0;
         for (self.rows.items, 0..) |row_data, row| {
@@ -606,11 +616,8 @@ pub const Model = struct {
         const to_add = filter_result.items;
         if (to_add.len == 0) return;
         self.captureAnchor();
-        // new items with the same label land above the chosen one
         if (self.anchor) |*anchor| {
-            for (to_add) |item| {
-                if (anchorMatches(anchor.*, item)) anchor.ordinal += 1;
-            }
+            if (anchor.item) |*index| index.* += to_add.len;
         }
 
         const old_items = self.items;
@@ -654,6 +661,7 @@ pub const Model = struct {
 
     pub fn setItems(self: *Model, allocator: std.mem.Allocator, new_items: []const MenuItem) !void {
         self.captureAnchor();
+        if (self.anchor) |*anchor| anchor.item = null;
         if (self.unique) self.seen.clearRetainingCapacity();
 
         const filter_result = try self.filterUniqueIncoming(allocator, new_items);
@@ -1432,4 +1440,29 @@ test "an exclusive scope nothing can select hides no items" {
     });
     model.applyFilter("ann", .{});
     try std.testing.expectEqual(@as(usize, 2), model.rowCount());
+}
+
+test "same-named items that an update adds never take the selection" {
+    const allocator = std.testing.allocator;
+    const named = struct {
+        fn item(label: [:0]const u8, subtitle: [:0]const u8) MenuItem {
+            var it = idItem(null, label);
+            it.subtitle = subtitle;
+            return it;
+        }
+    }.item;
+    var model = try Model.init(allocator, try testItems(allocator, &.{}), false);
+    defer model.deinit(allocator);
+    try model.setItems(allocator, &.{ named("Inbox", "old email"), named("Inbox", "mail") });
+    model.applyFilter("mail", .{});
+    model.moveSelection(1);
+    const chosen = model.selectedItem().?.subtitle.?;
+
+    // one the query hides, one ranked elsewhere, one appended with a better rank
+    try model.prependItems(allocator, &.{ named("Inbox", "zzz"), named("Inbox", "new email") });
+    model.applyFilterKeepSelection("mail", .{});
+    try std.testing.expectEqualStrings(chosen, model.selectedItem().?.subtitle.?);
+    try model.appendItems(allocator, &.{named("Inbox", "mail box")});
+    model.applyFilterKeepSelection("mail", .{});
+    try std.testing.expectEqualStrings(chosen, model.selectedItem().?.subtitle.?);
 }
