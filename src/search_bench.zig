@@ -22,6 +22,7 @@ pub fn main() !void {
         .{ .name = "fuzzy plain", .query = "1", .options = .{}, .prefix = "" },
         .{ .name = "fuzzy1, 'seq' labels", .query = "1", .options = .{ .method = .fuzzy1 }, .prefix = "" },
         .{ .name = "levenshtein fallback, all labels near", .query = "itme", .options = .{}, .prefix = "item " },
+        .{ .name = "levenshtein fallback, two words", .query = "quarterly itme", .options = .{}, .prefix = "a quarterly planning folder item " },
         .{ .name = "fuzzy3, long labels", .query = "zzzzzzzz", .options = .{ .method = .fuzzy3 }, .prefix = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" },
     };
 

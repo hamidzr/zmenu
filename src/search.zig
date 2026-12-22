@@ -586,3 +586,13 @@ test "typo suggestions rank below real matches in every method" {
         try expectOrderWith(&labels, "report", .{ .method = method }, &.{ 1, 0 });
     }
 }
+
+test "a typo in one word of a longer query still gets suggestions" {
+    const labels = [_][]const u8{ "Google Chrome", "Google Drive", "Chromium" };
+    // swapped letters, so no fuzzy match either
+    try expectOrderWith(&labels, "chorme", .{}, &.{0});
+    try expectOrderWith(&labels, "google chorme", .{}, &.{0});
+    try expectOrderWith(&labels, "chorme goo", .{}, &.{0});
+    // the other words have to be there as typed
+    try expectOrderWith(&labels, "chorme xyz", .{}, &.{});
+}

@@ -7,7 +7,8 @@ const levenshtein_distance_threshold: usize = 2;
 const min_query_len: usize = 4;
 
 /// Suggest labels with a word within the distance threshold of the query,
-/// so typos like "chrme" find "Google Chrome" without whole-label noise.
+/// so typos like "chrme" find "Google Chrome" without whole-label noise. The
+/// words of a longer query are checked one by one, sharing the threshold.
 pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matches: *std.ArrayList(types.Match)) void {
     if (query.len < min_query_len) return;
 
@@ -19,6 +20,7 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matc
     const row_buffer = std.heap.page_allocator.alloc(usize, max_len + 1) catch return;
     defer std.heap.page_allocator.free(row_buffer);
 
+    const several_words = std.mem.indexOfScalar(u8, query, ' ') != null;
     const ignore_case = !util.hasUpperAscii(query);
     // fallbacks appended below have index < idx (labels ascend), so only the
     // primary matches can equal idx; scanning just those keeps this linear
@@ -32,7 +34,8 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matc
             }
         }
         if (already_matched) continue;
-        const distance = bestWordDistance(query, label, row_buffer, ignore_case);
+        var distance = bestWordDistance(query, label, row_buffer, ignore_case);
+        if (several_words) distance = @min(distance, tokensDistance(query, label, row_buffer, ignore_case));
         if (distance <= levenshtein_distance_threshold) {
             matches.appendAssumeCapacity(.{
                 .index = idx,
@@ -44,6 +47,21 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matc
 
 fn isWordByte(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c >= 0x80;
+}
+
+/// Total distance of the query's space-separated words, maxInt past the
+/// threshold. A word the label contains costs nothing; a short one has to be there.
+fn tokensDistance(query: []const u8, label: []const u8, row: []usize, ignore_case: bool) usize {
+    const miss = std.math.maxInt(usize);
+    var total: usize = 0;
+    var tokens = std.mem.tokenizeScalar(u8, query, ' ');
+    while (tokens.next()) |token| {
+        if (util.containsInsensitive(label, token)) continue;
+        if (token.len < min_query_len) return miss;
+        total +|= bestWordDistance(token, label, row, ignore_case);
+        if (total > levenshtein_distance_threshold) return miss;
+    }
+    return total;
 }
 
 /// smallest distance from the query to any word of the label; row needs
