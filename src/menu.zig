@@ -1467,3 +1467,16 @@ test "same-named items that an update adds never take the selection" {
     model.applyFilterKeepSelection("mail", .{});
     try std.testing.expectEqualStrings(chosen, model.selectedItem().?.subtitle.?);
 }
+
+test "a prepend that fails to allocate leaves the chosen item in place" {
+    const allocator = std.testing.allocator;
+    var model = try Model.init(allocator, try testItems(allocator, &.{ "a", "b", "c", "d" }), false);
+    defer model.deinit(allocator);
+    model.applyFilter("", .{});
+    model.moveSelection(1);
+    var failing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = 0 });
+    try std.testing.expectError(error.OutOfMemory, model.prependItems(failing.allocator(), &.{idItem(null, "x")}));
+    try model.appendItems(allocator, &.{idItem(null, "e")});
+    model.applyFilterKeepSelection("", .{});
+    try std.testing.expectEqualStrings("b", model.selectedItem().?.label);
+}

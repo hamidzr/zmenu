@@ -36,6 +36,9 @@ pub fn evaluate(text: []const u8) ?f64 {
     return value.v;
 }
 
+/// wider error bounds are not taken for noise
+const max_noise = 1e-6;
+
 /// a value and a bound on the rounding error it carries
 const Value = struct {
     v: f64,
@@ -47,13 +50,12 @@ const Value = struct {
         return .{ .v = v, .err = carried + if (exact) 0 else std.math.floatEps(f64) * @abs(v) };
     }
 
-    /// 0 when fractions cancel down to rounding noise (0.1+0.2-0.3): within the
-    /// error, and tiny next to what was added, as the bound can be far too wide
+    /// 0 when fractions cancel down to rounding noise (0.1+0.2-0.3). A bound that
+    /// large integers made wide says nothing about a fraction, so it is not used.
     fn add(a: Value, b: Value) Value {
         const sum = rounded(a.v + b.v, a.err + b.err);
         const integers = @trunc(a.v) == a.v and @trunc(b.v) == b.v;
-        const cancelled = @abs(sum.v) <= 1e-9 * @max(@abs(a.v), @abs(b.v));
-        return if (!integers and cancelled and @abs(sum.v) <= sum.err) .{ .v = 0 } else sum;
+        return if (!integers and sum.err <= max_noise and @abs(sum.v) <= sum.err) .{ .v = 0 } else sum;
     }
 
     fn negate(a: Value) Value {
@@ -500,7 +502,7 @@ test "evaluate and format together" {
 }
 
 test "sums that cancel out are zero, not float noise" {
-    for ([_][]const u8{ "0.1+0.2-0.3", "0.3-0.1*3", "1.1+2.2-3.3", "0.3-0.1-0.2", "100.1-100-0.1", "(20.1-20)-0.1", "10.3-10-0.3" }) |query| {
+    for ([_][]const u8{ "0.1+0.2-0.3", "0.3-0.1*3", "1.1+2.2-3.3", "0.3-0.1-0.2", "100.1-100-0.1", "(20.1-20)-0.1", "10.3-10-0.3", "5000000.1-5000000-0.1", "1766400000.3-1766400000-0.3" }) |query| {
         try std.testing.expectEqual(@as(f64, 0), evaluate(query).?);
     }
     try std.testing.expectEqual(null, evaluate("1/(0.1+0.2-0.3)"));
