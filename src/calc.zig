@@ -36,6 +36,13 @@ pub fn evaluate(text: []const u8) ?f64 {
     return finite(value) catch null;
 }
 
+/// a + b, but 0 when they cancel down to rounding noise (0.1+0.2-0.3)
+fn sum(a: f64, b: f64) f64 {
+    const result = a + b;
+    const noise = 4 * std.math.floatEps(f64) * @max(@abs(a), @abs(b));
+    return if (@abs(result) <= noise) 0 else result;
+}
+
 const Parser = struct {
     src: []const u8,
     pos: usize = 0,
@@ -67,7 +74,7 @@ const Parser = struct {
             self.pos += 1;
             self.binary_ops += 1;
             const rhs = try self.term();
-            value = try finite(if (op == '+') value + rhs else value - rhs);
+            value = try finite(sum(value, if (op == '+') rhs else -rhs));
         }
     }
 
@@ -453,4 +460,15 @@ test "evaluate and format together" {
     try std.testing.expectEqualStrings("1024", format(&buf, evaluate("2^10").?));
     try std.testing.expectEqualStrings("3.33333333333", format(&buf, evaluate("10/3").?));
     try std.testing.expectEqualStrings("1e20", format(&buf, evaluate("10^20").?));
+}
+
+test "sums that cancel out are zero, not float noise" {
+    for ([_][]const u8{ "0.1+0.2-0.3", "0.3-0.1*3", "1.1+2.2-3.3", "0.3-0.1-0.2" }) |query| {
+        try std.testing.expectEqual(@as(f64, 0), evaluate(query).?);
+    }
+    try std.testing.expectEqual(null, evaluate("1/(0.1+0.2-0.3)"));
+    // small real differences stay
+    try std.testing.expect(evaluate("1.00000001-1").? > 0);
+    var buf: [format_buf_len]u8 = undefined;
+    try std.testing.expectEqualStrings("1e-20", format(&buf, evaluate("0.00000000000000000003-0.00000000000000000002").?));
 }
