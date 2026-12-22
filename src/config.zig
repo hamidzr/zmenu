@@ -73,9 +73,6 @@ pub const Config = struct {
         return self.numeric_selection_mode != .off;
     }
 
-    /// GUI shortcuts are Cmd+digit, which never collide with typing, so `auto`
-    /// behaves like `on` there; the count and trailing-digit rules only apply to
-    /// terminal mode, where plain digits select
     /// Typed text is a selection of its own unless custom selection is off, and
     /// queries of several words are usually meant as typed.
     pub fn searchOptions(self: Config) search.Options {
@@ -84,6 +81,9 @@ pub const Config = struct {
         return options;
     }
 
+    /// GUI shortcuts are Cmd+digit, which never collide with typing, so `auto`
+    /// behaves like `on` there; the count and trailing-digit rules only apply to
+    /// terminal mode, where plain digits select
     pub fn commandShortcutsEnabled(self: Config) bool {
         return self.numeric_selection_mode != .off;
     }
