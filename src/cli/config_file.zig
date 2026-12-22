@@ -370,14 +370,17 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
     }
 }
 
-/// Cuts a trailing comment. Outside quotes a `#` starts one only after a space,
-/// as in YAML; an unquoted hex color is a value, which YAML would drop.
+/// Cuts a trailing comment. An unquoted hex color is a value, and inside
+/// unquoted text a `#` starts a comment only after a space, as in YAML.
 fn stripComment(line: []const u8) []const u8 {
     const colon = std.mem.indexOfScalar(u8, line, ':') orelse return line;
     if (std.mem.indexOfScalar(u8, line[0..colon], '#')) |idx| return line[0..idx];
     const value_start = line.len - std.mem.trimStart(u8, line[colon + 1 ..], " \t").len;
-    const color_start: ?usize = if (isColorKey(std.mem.trim(u8, line[0..colon], " \t")) and startsWithHexColor(line[value_start..])) value_start else null;
+    const key = std.mem.trim(u8, line[0..colon], " \t");
+    const text = isTextKey(key);
+    const color_start: ?usize = if (isColorKey(key) and startsWithHexColor(line[value_start..])) value_start else null;
     var quote: ?u8 = null;
+    var quoted = false;
     var escaped = false;
     for (line, 0..) |char, idx| {
         if (quote) |delimiter| {
@@ -388,13 +391,23 @@ fn stripComment(line: []const u8) []const u8 {
             } else if (char == delimiter) {
                 quote = null;
             }
-        } else if (char == '#' and idx != color_start and std.ascii.isWhitespace(line[idx - 1])) {
+        } else if (char == '#' and idx != color_start and (!text or quoted or std.ascii.isWhitespace(line[idx - 1]))) {
             return line[0..idx];
         } else if (idx == value_start and (char == '"' or char == '\'')) {
             quote = char;
+            quoted = true;
         }
     }
     return line;
+}
+
+/// keys whose value is free text
+fn isTextKey(key: []const u8) bool {
+    const idx = canonicalKeyIndex(key) orelse return false;
+    for ([_][]const u8{ "title", "prompt", "menu_id", "initial_query" }) |name| {
+        if (std.mem.eql(u8, config_key_variants[idx].canonical, name)) return true;
+    }
+    return false;
 }
 
 fn isColorKey(key: []const u8) bool {
@@ -660,4 +673,20 @@ test "a hash inside an unquoted value is not a comment" {
     try std.testing.expectEqual(try parse.parseColorOptional("#aabbccdd"), config.selection_color);
     try std.testing.expectEqual(null, config.background_color);
     try std.testing.expectEqualStrings("C# snippets", config.title);
+}
+
+test "a comment right after a quoted or non-text value still ends it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try applyConfigContents(arena.allocator(), &config, &diag,
+        \\preserve_order: true#c
+        \\limit: 10#c
+        \\background_color: "#112233"#c
+        \\title: "a"#c
+    );
+    try std.testing.expect(config.search.preserve_order);
+    try std.testing.expectEqual(try parse.parseColorOptional("#112233"), config.background_color);
+    try std.testing.expectEqualStrings("a", config.title);
 }
