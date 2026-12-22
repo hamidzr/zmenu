@@ -1418,3 +1418,18 @@ test "an update keeps the chosen one of several items with the same label" {
     model.applyFilterKeepSelection("", .{});
     try std.testing.expectEqual(@as(isize, 0), model.selected);
 }
+
+test "an exclusive scope nothing can select hides no items" {
+    const allocator = std.testing.allocator;
+    var model = try scopedModel(allocator);
+    defer model.deinit(allocator);
+    try model.setItems(allocator, &.{ kindItem("c", "Ann", "contact"), kindItem("n", "Anniversary", "note"), kindItem("e", "Annex", "") });
+    try model.setScopes(&.{
+        .{ .prefix = "c", .kind = "contact", .exclusive = true },
+        // the scope above always wins this prefix
+        .{ .prefix = "C", .kind = "note", .exclusive = true },
+        .{ .prefix = "x", .kind = "", .exclusive = true },
+    });
+    model.applyFilter("ann", .{});
+    try std.testing.expectEqual(@as(usize, 2), model.rowCount());
+}

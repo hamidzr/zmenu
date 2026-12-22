@@ -13,30 +13,51 @@ pub const Match = struct {
     rest: []const u8,
 };
 
+fn usable(scope: Scope) bool {
+    return scope.prefix.len > 0 and scope.kind.len > 0;
+}
+
+/// whether `query` starts with the prefix and one space
+fn prefixStarts(prefix: []const u8, query: []const u8) bool {
+    return query.len > prefix.len and query[prefix.len] == ' ' and
+        std.ascii.eqlIgnoreCase(query[0..prefix.len], prefix);
+}
+
 /// The first scope whose prefix, then one space, starts the query (prefix
 /// compared ASCII case-insensitively). Scopes with an empty prefix or kind never match.
 pub fn match(scopes: []const Scope, query: []const u8) ?Match {
     for (scopes, 0..) |scope, index| {
-        if (scope.prefix.len == 0 or scope.kind.len == 0) continue;
-        if (query.len < scope.prefix.len + 1) continue;
-        if (!std.ascii.eqlIgnoreCase(query[0..scope.prefix.len], scope.prefix)) continue;
-        if (query[scope.prefix.len] != ' ') continue;
+        if (!usable(scope) or !prefixStarts(scope.prefix, query)) continue;
         return .{ .index = index, .rest = query[scope.prefix.len + 1 ..] };
     }
     return null;
 }
 
+/// Whether the scope at `index` is exclusive and some query selects it. One
+/// that nothing selects, because an earlier scope takes its prefix, must not
+/// hide items: they could not be found at all.
+fn hides(scopes: []const Scope, index: usize) bool {
+    const scope = scopes[index];
+    if (!scope.exclusive or !usable(scope)) return false;
+    for (scopes[0..index]) |earlier| {
+        if (!usable(earlier)) continue;
+        if (std.ascii.eqlIgnoreCase(earlier.prefix, scope.prefix)) return false;
+        if (prefixStarts(earlier.prefix, scope.prefix)) return false;
+    }
+    return true;
+}
+
 /// whether an exclusive scope keeps items of `kind` out of plain queries
 pub fn hidesKind(scopes: []const Scope, kind: []const u8) bool {
-    for (scopes) |scope| {
-        if (scope.exclusive and scope.prefix.len > 0 and std.mem.eql(u8, scope.kind, kind)) return true;
+    for (scopes, 0..) |scope, index| {
+        if (std.mem.eql(u8, scope.kind, kind) and hides(scopes, index)) return true;
     }
     return false;
 }
 
 pub fn anyExclusive(scopes: []const Scope) bool {
-    for (scopes) |scope| {
-        if (scope.exclusive and scope.prefix.len > 0 and scope.kind.len > 0) return true;
+    for (0..scopes.len) |index| {
+        if (hides(scopes, index)) return true;
     }
     return false;
 }
@@ -93,6 +114,19 @@ test "only exclusive scopes with a prefix hide their kind" {
     // an unreachable scope must not hide its items for good
     try std.testing.expect(!hidesKind(&scopes, "note"));
     try std.testing.expect(!anyExclusive(&tabs));
+}
+
+test "an exclusive scope whose prefix an earlier scope takes hides nothing" {
+    const scopes = [_]Scope{
+        .{ .prefix = "t", .kind = "tab" },
+        .{ .prefix = "T", .kind = "note", .exclusive = true },
+        .{ .prefix = "t g", .kind = "contact", .exclusive = true },
+        .{ .prefix = "tg", .kind = "chat", .exclusive = true },
+    };
+    try std.testing.expect(!hidesKind(&scopes, "note"));
+    try std.testing.expect(!hidesKind(&scopes, "contact"));
+    try std.testing.expect(hidesKind(&scopes, "chat"));
+    try std.testing.expect(!anyExclusive(scopes[0..3]));
 }
 
 test "display label falls back to the kind" {

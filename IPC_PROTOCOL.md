@@ -83,7 +83,7 @@ Row order: calc rows, active prefix rows, regular matches, then fallbacks when t
 
 `{ "prefix": "t", "kind": "tab", "label": "Tabs" }`. When the query starts with the scope prefix followed by one space (prefix compared ASCII case-insensitive), only regular items with `kind == scope.kind` are candidates and the search text is the remainder. The counter reads "Tabs · n / total", where total counts the scope's items. `label` falls back to `kind`. The first matching scope wins, and scopes take precedence over prefix template items with the same leading token. While a scope is active, template items are hidden.
 
-An optional `"exclusive": true` keeps items of the scope's kind out of plain queries: they are searched only while that scope is active, and the plain counter total leaves them out. A scope with an empty prefix or kind never hides anything. Builds before this field ignore it and search those items in plain queries too.
+An optional `"exclusive": true` keeps items of the scope's kind out of plain queries: they are searched only while that scope is active, and the plain counter total leaves them out. A scope with an empty prefix or kind, or whose prefix an earlier scope already takes, never hides anything. Builds before this field ignore it and search those items in plain queries too.
 
 ## Behavior
 
