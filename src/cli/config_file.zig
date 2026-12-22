@@ -391,7 +391,7 @@ fn stripComment(line: []const u8) []const u8 {
             } else if (char == delimiter) {
                 quote = null;
             }
-        } else if (char == '#' and idx != color_start and (!text or quoted or std.ascii.isWhitespace(line[idx - 1]))) {
+        } else if (char == '#' and idx != color_start and (!text or quoted or idx == value_start or std.ascii.isWhitespace(line[idx - 1]))) {
             return line[0..idx];
         } else if (idx == value_start and (char == '"' or char == '\'')) {
             quote = char;
@@ -401,10 +401,10 @@ fn stripComment(line: []const u8) []const u8 {
     return line;
 }
 
-/// keys whose value is free text
+/// keys whose value is free text; a menu id cannot contain a `#`
 fn isTextKey(key: []const u8) bool {
     const idx = canonicalKeyIndex(key) orelse return false;
-    for ([_][]const u8{ "title", "prompt", "menu_id", "initial_query" }) |name| {
+    for ([_][]const u8{ "title", "prompt", "initial_query" }) |name| {
         if (std.mem.eql(u8, config_key_variants[idx].canonical, name)) return true;
     }
     return false;
@@ -415,7 +415,7 @@ fn isColorKey(key: []const u8) bool {
     return std.mem.endsWith(u8, config_key_variants[idx].canonical, "_color");
 }
 
-/// `#RRGGBB` or `#RRGGBBAA`, alone or before a space
+/// `#RRGGBB` or `#RRGGBBAA`, alone or before a comment
 fn startsWithHexColor(value: []const u8) bool {
     if (value.len == 0 or value[0] != '#') return false;
     const end = std.mem.indexOfAny(u8, value, " \t") orelse value.len;
@@ -423,7 +423,8 @@ fn startsWithHexColor(value: []const u8) bool {
     for (value[1..end]) |char| {
         if (!std.ascii.isHex(char)) return false;
     }
-    return true;
+    const rest = std.mem.trimStart(u8, value[end..], " \t");
+    return rest.len == 0 or rest[0] == '#';
 }
 
 fn stripQuotes(value: []const u8) []const u8 {
@@ -685,7 +686,13 @@ test "a comment right after a quoted or non-text value still ends it" {
         \\limit: 10#c
         \\background_color: "#112233"#c
         \\title: "a"#c
+        \\menu_id: work#home
+        \\text_color: #112233 dark blue
+        \\prompt:#none
     );
+    try std.testing.expectEqualStrings("work", config.menu_id);
+    try std.testing.expectEqual(null, config.text_color);
+    try std.testing.expectEqualStrings("", config.placeholder);
     try std.testing.expect(config.search.preserve_order);
     try std.testing.expectEqual(try parse.parseColorOptional("#112233"), config.background_color);
     try std.testing.expectEqualStrings("a", config.title);
