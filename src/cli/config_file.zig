@@ -370,10 +370,13 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
     }
 }
 
+/// Cuts a trailing comment. Outside quotes a `#` starts one only after a space,
+/// as in YAML; an unquoted hex color is a value, which YAML would drop.
 fn stripComment(line: []const u8) []const u8 {
     const colon = std.mem.indexOfScalar(u8, line, ':') orelse return line;
     if (std.mem.indexOfScalar(u8, line[0..colon], '#')) |idx| return line[0..idx];
     const value_start = line.len - std.mem.trimStart(u8, line[colon + 1 ..], " \t").len;
+    const color_start: ?usize = if (isColorKey(std.mem.trim(u8, line[0..colon], " \t")) and startsWithHexColor(line[value_start..])) value_start else null;
     var quote: ?u8 = null;
     var escaped = false;
     for (line, 0..) |char, idx| {
@@ -385,13 +388,29 @@ fn stripComment(line: []const u8) []const u8 {
             } else if (char == delimiter) {
                 quote = null;
             }
-        } else if (char == '#') {
+        } else if (char == '#' and idx != color_start and std.ascii.isWhitespace(line[idx - 1])) {
             return line[0..idx];
         } else if (idx == value_start and (char == '"' or char == '\'')) {
             quote = char;
         }
     }
     return line;
+}
+
+fn isColorKey(key: []const u8) bool {
+    const idx = canonicalKeyIndex(key) orelse return false;
+    return std.mem.endsWith(u8, config_key_variants[idx].canonical, "_color");
+}
+
+/// `#RRGGBB` or `#RRGGBBAA`, alone or before a space
+fn startsWithHexColor(value: []const u8) bool {
+    if (value.len == 0 or value[0] != '#') return false;
+    const end = std.mem.indexOfAny(u8, value, " \t") orelse value.len;
+    if (end != 7 and end != 9) return false;
+    for (value[1..end]) |char| {
+        if (!std.ascii.isHex(char)) return false;
+    }
+    return true;
 }
 
 fn stripQuotes(value: []const u8) []const u8 {
@@ -624,4 +643,21 @@ test "share_usage is off by default; config key, env var and flags turn it on an
     try std.testing.expect(!config.share_usage);
     try args.applyArgs(allocator, &.{ "zmenu", "--share-usage" }, &config, &diag);
     try std.testing.expect(config.share_usage);
+}
+
+test "a hash inside an unquoted value is not a comment" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var config = appconfig.defaults();
+    var diag: parse.Diag = .{};
+    try applyConfigContents(arena.allocator(), &config, &diag,
+        \\text_color: #112233
+        \\selectionColor: #aabbccdd # accent
+        \\background_color: # pick one later
+        \\title: C# snippets # trailing comment
+    );
+    try std.testing.expectEqual(try parse.parseColorOptional("#112233"), config.text_color);
+    try std.testing.expectEqual(try parse.parseColorOptional("#aabbccdd"), config.selection_color);
+    try std.testing.expectEqual(null, config.background_color);
+    try std.testing.expectEqualStrings("C# snippets", config.title);
 }

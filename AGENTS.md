@@ -68,7 +68,7 @@
 - Settings precedence is CLI flags > `GMENU_*` environment variables > config file > defaults.
 - Config filename is `config.yaml`. Lookup prefers menu-scoped files, then base files under `~/.config/gmenu/`, `~/.gmenu/`, and the platform/XDG config directory; see `src/cli/paths.zig` for exact order.
 - CLI `--menu-id` selects the config namespace before environment overrides are applied. `--init-config` writes defaults and exits.
-- Config parsing (`src/cli/config_file.zig`) is a hand-rolled flat key/value YAML subset, not a full YAML library; quoted values keep `#`, unquoted `#` starts a comment. snake_case/camelCase aliases live in `config_key_variants`.
+- Config parsing (`src/cli/config_file.zig`) is a hand-rolled flat key/value YAML subset, not a full YAML library; quoted values keep `#`; unquoted, a `#` after a space starts a comment, except a hex color as a color key's value. snake_case/camelCase aliases live in `config_key_variants`.
 - Adding a setting touches `src/config.zig` (default), `src/cli/args.zig`, `src/cli/env.zig` (`GMENU_*`), and `src/cli/config_file.zig`; keep aliases and precedence intact, update README.
 - GUI search methods are `direct`, `fuzzy`, `fuzzy1`, `fuzzy3`, and `default` (`fuzzy`). Regex and `exact` modes are unsupported.
 - Numeric selection defaults to `auto`, enabling shortcuts for at most nine filtered items; a query ending in a digit disables shortcuts. Preserve legacy `no_numeric_selection` aliases.
