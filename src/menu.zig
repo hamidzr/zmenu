@@ -1359,3 +1359,29 @@ test "an items update drops stale scope state until the next filter" {
     try std.testing.expectEqualStrings("Tabs", model.scopeLabel().?);
     try std.testing.expectEqual(@as(usize, 1), model.counterTotal());
 }
+
+test "search ignores case and accents beyond ASCII and Latin-1" {
+    const allocator = std.testing.allocator;
+    var model = try Model.init(allocator, try testItems(allocator, &.{
+        "\u{41C}\u{43E}\u{441}\u{43A}\u{432}\u{430}", // Moskva, Cyrillic
+        "\u{391}\u{3B8}\u{3AE}\u{3BD}\u{3B1}", // Athina, Greek with tonos
+        "H\u{E0} N\u{1ED9}i", // Ha Noi, Vietnamese
+        "Cafe\u{301}s", // decomposed e + acute, as macOS file names can be
+    }), false);
+    defer model.deinit(allocator);
+    const cases = [_]struct { []const u8, usize }{
+        .{ "\u{43C}\u{43E}\u{441}\u{43A}\u{432}\u{430}", 0 },
+        .{ "\u{41C}\u{41E}\u{421}\u{41A}\u{412}\u{410}", 0 },
+        .{ "\u{3B1}\u{3B8}\u{3B7}\u{3BD}\u{3B1}", 1 },
+        .{ "ha noi", 2 },
+        .{ "cafes", 3 },
+        .{ "caf\u{E9}s", 3 },
+    };
+    for ([_]search.SearchMethod{ .direct, .fuzzy }) |method| {
+        for (cases) |case| {
+            model.applyFilter(case[0], .{ .method = method, .levenshtein_fallback = false });
+            try std.testing.expectEqual(@as(usize, 1), model.rowCount());
+            try std.testing.expectEqual(case[1], model.rows.items[0].item);
+        }
+    }
+}

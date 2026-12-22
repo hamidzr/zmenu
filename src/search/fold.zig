@@ -1,7 +1,9 @@
-//! Diacritic folding for matching: UTF-8 Latin-1 Supplement and Latin
-//! Extended-A letters map to their ASCII base letters (case kept), so "cafe"
-//! finds "Café". Everything else passes through untouched. Labels are folded
-//! once when items are set; the display text is never changed.
+//! Case and diacritic folding for matching. Accented Latin letters map to their
+//! ASCII base letters (case kept, the matchers handle ASCII case), so "cafe"
+//! finds "Café". Greek and Cyrillic letters map to unaccented lowercase ones,
+//! and combining marks are dropped, so decomposed text (macOS file names)
+//! matches like composed text. Everything else passes through untouched. Labels
+//! are folded once when items are set; the display text is never changed.
 
 const std = @import("std");
 
@@ -37,24 +39,102 @@ const table: [table_len][]const u8 = blk: {
     break :blk t;
 };
 
+/// each letter followed by what it folds to; printed by scripts/fold_pairs.py
+const pairs =
+    "ƠOơoƯUưuǍAǎaǏIǐiǑOǒoǓUǔuǕUǖuǗUǘuǙUǚuǛUǜuǞAǟaǠAǡa" ++
+    "ǦGǧgǨKǩkǪOǫoǬOǭoǰjǴGǵgǸNǹnǺAǻaȀAȁaȂAȃaȄEȅeȆEȇeȈI" ++
+    "ȉiȊIȋiȌOȍoȎOȏoȐRȑrȒRȓrȔUȕuȖUȗuȘSșsȚTțtȞHȟhȦAȧaȨE" ++
+    "ȩeȪOȫoȬOȭoȮOȯoȰOȱoȲYȳy" ++
+    "ͰͱͲͳʹʹͶͷͿϳΆαΈεΉηΊιΌοΎυΏωΐιΑαΒβΓγΔδΕεΖζΗηΘθΙιΚκΛλ" ++
+    "ΜμΝνΞξΟοΠπΡρΣσΤτΥυΦφΧχΨψΩωΪιΫυάαέεήηίιΰυςσϊιϋυόο" ++
+    "ύυώωϏϗϓϒϔϒϘϙϚϛϜϝϞϟϠϡϢϣϤϥϦϧϨϩϪϫϬϭϮϯϴθϷϸϹϲϺϻϽͻϾͼϿͽ" ++
+    "ЀеЁеЂђЃгЄєЅѕІіЇіЈјЉљЊњЋћЌкЍиЎуЏџАаБбВвГгДдЕеЖжЗз" ++
+    "ИиЙиКкЛлМмНнОоПпРрСсТтУуФфХхЦцЧчШшЩщЪъЫыЬьЭэЮюЯя" ++
+    "йиѐеёеѓгїіќкѝиўуѠѡѢѣѤѥѦѧѨѩѪѫѬѭѮѯѰѱѲѳѴѵѶѵѷѵѸѹѺѻѼѽ" ++
+    "ѾѿҀҁҊҋҌҍҎҏҐґҒғҔҕҖҗҘҙҚқҜҝҞҟҠҡҢңҤҥҦҧҨҩҪҫҬҭҮүҰұҲҳҴҵ" ++
+    "ҶҷҸҹҺһҼҽҾҿӀӏӁжӂжӃӄӅӆӇӈӉӊӋӌӍӎӐаӑаӒаӓаӔӕӖеӗеӘәӚәӛә" ++
+    "ӜжӝжӞзӟзӠӡӢиӣиӤиӥиӦоӧоӨөӪөӫөӬэӭэӮуӯуӰуӱуӲуӳуӴчӵч" ++
+    "ӶӷӸыӹыӺӻӼӽӾӿԀԁԂԃԄԅԆԇԈԉԊԋԌԍԎԏԐԑԒԓԔԕԖԗԘԙԚԛԜԝԞԟԠԡԢԣ" ++
+    "ԤԥԦԧԨԩԪԫԬԭԮԯ" ++
+    "ḀAḁaḂBḃbḄBḅbḆBḇbḈCḉcḊDḋdḌDḍdḎDḏdḐDḑdḒDḓdḔEḕeḖEḗe" ++
+    "ḘEḙeḚEḛeḜEḝeḞFḟfḠGḡgḢHḣhḤHḥhḦHḧhḨHḩhḪHḫhḬIḭiḮIḯi" ++
+    "ḰKḱkḲKḳkḴKḵkḶLḷlḸLḹlḺLḻlḼLḽlḾMḿmṀMṁmṂMṃmṄNṅnṆNṇn" ++
+    "ṈNṉnṊNṋnṌOṍoṎOṏoṐOṑoṒOṓoṔPṕpṖPṗpṘRṙrṚRṛrṜRṝrṞRṟr" ++
+    "ṠSṡsṢSṣsṤSṥsṦSṧsṨSṩsṪTṫtṬTṭtṮTṯtṰTṱtṲUṳuṴUṵuṶUṷu" ++
+    "ṸUṹuṺUṻuṼVṽvṾVṿvẀWẁwẂWẃwẄWẅwẆWẇwẈWẉwẊXẋxẌXẍxẎYẏy" ++
+    "ẐZẑzẒZẓzẔZẕzẖhẗtẘwẙyẠAạaẢAảaẤAấaẦAầaẨAẩaẪAẫaẬAậa" ++
+    "ẮAắaẰAằaẲAẳaẴAẵaẶAặaẸEẹeẺEẻeẼEẽeẾEếeỀEềeỂEểeỄEễe" ++
+    "ỆEệeỈIỉiỊIịiỌOọoỎOỏoỐOốoỒOồoỔOổoỖOỗoỘOộoỚOớoỜOờo" ++
+    "ỞOởoỠOỡoỢOợoỤUụuỦUủuỨUứuỪUừuỬUửuỮUữuỰUựuỲYỳyỴYỵy" ++
+    "ỶYỷyỸYỹy" ++
+    "ἀαἁαἂαἃαἄαἅαἆαἇαἈαἉαἊαἋαἌαἍαἎαἏαἐεἑεἒεἓεἔεἕεἘεἙε" ++
+    "ἚεἛεἜεἝεἠηἡηἢηἣηἤηἥηἦηἧηἨηἩηἪηἫηἬηἭηἮηἯηἰιἱιἲιἳι" ++
+    "ἴιἵιἶιἷιἸιἹιἺιἻιἼιἽιἾιἿιὀοὁοὂοὃοὄοὅοὈοὉοὊοὋοὌοὍο" ++
+    "ὐυὑυὒυὓυὔυὕυὖυὗυὙυὛυὝυὟυὠωὡωὢωὣωὤωὥωὦωὧωὨωὩωὪωὫω" ++
+    "ὬωὭωὮωὯωὰαάαὲεέεὴηήηὶιίιὸοόοὺυύυὼωώωᾀαᾁαᾂαᾃαᾄαᾅα" ++
+    "ᾆαᾇαᾈαᾉαᾊαᾋαᾌαᾍαᾎαᾏαᾐηᾑηᾒηᾓηᾔηᾕηᾖηᾗηᾘηᾙηᾚηᾛηᾜηᾝη" ++
+    "ᾞηᾟηᾠωᾡωᾢωᾣωᾤωᾥωᾦωᾧωᾨωᾩωᾪωᾫωᾬωᾭωᾮωᾯωᾰαᾱαᾲαᾳαᾴαᾶα" ++
+    "ᾷαᾸαᾹαᾺαΆαᾼαιιῂηῃηῄηῆηῇηῈεΈεῊηΉηῌηῐιῑιῒιΐιῖιῗιῘι" ++
+    "ῙιῚιΊιῠυῡυῢυΰυῤρῥρῦυῧυῨυῩυῪυΎυῬρῲωῳωῴωῶωῷωῸοΌοῺω" ++
+    "Ώωῼω";
+
+/// a run of code points looked up in `pairs`
+fn Block(comptime first: u21, comptime last: u21) type {
+    return struct {
+        const texts: [last - first + 1][]const u8 = blk: {
+            @setEvalBranchQuota(200_000);
+            var t: [last - first + 1][]const u8 = @splat("");
+            var it = std.unicode.Utf8View.initComptime(pairs).iterator();
+            while (it.nextCodepoint()) |cp| {
+                const text = it.nextCodepointSlice().?;
+                if (cp >= first and cp <= last) t[cp - first] = text;
+            }
+            break :blk t;
+        };
+    };
+}
+
+fn foldedText(cp: u21) []const u8 {
+    return switch (cp) {
+        first_cp...last_cp => table[cp - first_cp],
+        0x180...0x24F => Block(0x180, 0x24F).texts[cp - 0x180],
+        0x370...0x52F => Block(0x370, 0x52F).texts[cp - 0x370],
+        0x1E00...0x1FFF => Block(0x1E00, 0x1FFF).texts[cp - 0x1E00],
+        else => "",
+    };
+}
+
+fn isCombiningMark(cp: u21) bool {
+    return cp >= 0x300 and cp <= 0x36F;
+}
+
 const Fold = struct { text: []const u8, consumed: usize };
 
-/// replacement for the sequence at s[i], null when it is left as is
+/// whether a code point starting with this byte can fold: U+00C0..U+053F, U+1000..U+1FFF
+fn isFoldLead(c: u8) bool {
+    return (c >= 0xC3 and c <= 0xD4) or c == 0xE1;
+}
+
+/// replacement for the sequence at s[i] (empty for a dropped mark), null when
+/// it is left as is; never longer than the sequence
 fn foldAt(s: []const u8, i: usize) ?Fold {
-    const lead = s[i];
-    if (lead < 0xC3 or lead > 0xC5 or i + 1 >= s.len) return null;
-    const next = s[i + 1];
-    if (next & 0xC0 != 0x80) return null;
-    const cp: u21 = (@as(u21, lead & 0x1F) << 6) | (next & 0x3F);
-    if (cp < first_cp or cp > last_cp) return null;
-    const text = table[cp - first_cp];
+    if (!isFoldLead(s[i])) return null;
+    const consumed: usize = if (s[i] == 0xE1) 3 else 2;
+    if (i + consumed > s.len) return null;
+    var cp: u21 = s[i] & @as(u8, if (consumed == 3) 0x0F else 0x1F);
+    for (s[i + 1 ..][0 .. consumed - 1]) |next| {
+        if (next & 0xC0 != 0x80) return null;
+        cp = (cp << 6) | (next & 0x3F);
+    }
+    if (isCombiningMark(cp)) return .{ .text = "", .consumed = consumed };
+    const text = foldedText(cp);
     if (text.len == 0) return null;
-    return .{ .text = text, .consumed = 2 };
+    return .{ .text = text, .consumed = consumed };
 }
 
 fn changes(s: []const u8) bool {
     for (s, 0..) |c, i| {
-        if (c >= 0xC3 and c <= 0xC5 and foldAt(s, i) != null) return true;
+        if (isFoldLead(c) and foldAt(s, i) != null) return true;
     }
     return false;
 }
@@ -109,7 +189,7 @@ pub fn foldBuf(buf: []u8, s: []const u8) []const u8 {
 /// original sequence it came from (`starts[i]..ends[i]`), so a match found in
 /// folded text can be shown on the original label. A multi-byte letter folds to
 /// one byte, a ligature to several bytes that all map to the same original
-/// range. Null when a buffer is too small.
+/// range, and a dropped mark belongs to the letter before it. Null when a buffer is too small.
 pub fn foldWithMap(text_buf: []u8, starts: []u32, ends: []u32, s: []const u8) ?[]const u8 {
     var n: usize = 0;
     var i: usize = 0;
@@ -123,8 +203,15 @@ pub fn foldWithMap(text_buf: []u8, starts: []u32, ends: []u32, s: []const u8) ?[
         }
         n += text.len;
         i += consumed;
+        if (text.len == 0) extendLast(starts[0..n], ends[0..n], i);
     }
     return text_buf[0..n];
+}
+
+/// grows the range of the last original character to `end`
+fn extendLast(starts: []const u32, ends: []u32, end: usize) void {
+    var n = ends.len;
+    while (n > 0 and starts[n - 1] == starts[ends.len - 1]) : (n -= 1) ends[n - 1] = @intCast(end);
 }
 
 test "foldWithMap maps folded bytes back to original ranges" {
@@ -166,9 +253,35 @@ test "folds common Latin letters and keeps case" {
     try std.testing.expectEqualStrings("AEon oeuvre", foldBuf(&buf, "Æon œuvre"));
 }
 
+test "folds Greek, Cyrillic and more Latin the same composed or decomposed" {
+    var buf: [64]u8 = undefined;
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ "H\u{E0} N\u{1ED9}i", "Ha Noi" },
+        .{ "Ha\u{300} No\u{323}\u{302}i", "Ha Noi" },
+        .{ "Bra\u{219}ov", "Brasov" },
+        .{ "\u{419}\u{41E}\u{413}\u{401}", "\u{438}\u{43E}\u{433}\u{435}" },
+        .{ "\u{438}\u{306}\u{43E}\u{433}\u{435}\u{308}", "\u{438}\u{43E}\u{433}\u{435}" },
+        .{ "\u{39F}\u{394}\u{39F}\u{3A3}", "\u{3BF}\u{3B4}\u{3BF}\u{3C3}" },
+        .{ "\u{3BF}\u{3B4}\u{3CC}\u{3C2}", "\u{3BF}\u{3B4}\u{3BF}\u{3C3}" },
+    };
+    for (cases) |case| try std.testing.expectEqualStrings(case[1], foldBuf(&buf, case[0]));
+}
+
+test "a dropped mark extends the range of its letter" {
+    var text: [16]u8 = undefined;
+    var starts: [16]u32 = undefined;
+    var ends: [16]u32 = undefined;
+    try std.testing.expectEqualStrings("Cafes", foldWithMap(&text, &starts, &ends, "Cafe\u{301}s").?);
+    try std.testing.expectEqual(@as(u32, 3), starts[3]);
+    try std.testing.expectEqual(@as(u32, 6), ends[3]);
+    try std.testing.expectEqual(@as(u32, 6), starts[4]);
+    // a mark with no letter before it is dropped without touching anything
+    try std.testing.expectEqualStrings("a", foldWithMap(&text, &starts, &ends, "\u{301}a").?);
+}
+
 test "ASCII, other scripts and invalid UTF-8 pass through" {
     var buf: [64]u8 = undefined;
-    const same = [_][]const u8{ "plain", "日本語", "ж", "x × y ÷ z", "\xC3", "\xC3A", "ab\xC3" };
+    const same = [_][]const u8{ "plain", "日本語", "ж", "x × y ÷ z", "\xE1", "\xE1\xBB", "\xE1\xBBA", "\xC3", "\xC3A", "ab\xC3" };
     for (same) |s| try std.testing.expectEqualStrings(s, foldBuf(&buf, s));
 }
 
