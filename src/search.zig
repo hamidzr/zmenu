@@ -69,7 +69,7 @@ fn wantsSuggestions(opts: Options, matches: *const std.ArrayList(Match)) bool {
 fn appendSuggestions(texts: []const []const u8, trimmed: []const u8, opts: Options, matches: *std.ArrayList(Match)) void {
     if (!wantsSuggestions(opts, matches)) return;
     const found = matches.items.len;
-    levenshtein.appendFallbackMatches(texts, trimmed, matches);
+    levenshtein.appendFallbackMatches(texts, trimmed, opts.phrase_suggestions, matches);
     std.mem.sort(Match, matches.items[found..], {}, fuzzy.scoreDescIndexAsc);
 }
 

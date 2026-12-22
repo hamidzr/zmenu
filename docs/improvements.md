@@ -27,6 +27,8 @@ No window was shown, so AppKit behavior needs the live check in item 8.
 5. **A typo in a longer query found nothing** (search). `chorme` suggested
    Google Chrome, `google chorme` did not. In such queries numbers are never treated as typos.
    Done in `bf81cd3`, `4a56f08`, `049ae42`.
+   Such suggestions show only when Enter has no use for the typed text: no fallback
+   rows, and custom selection off or `--ipc-only`.
 6. **Unquoted hex colors and `C#` were cut in the config file** (settings).
    `text_color: #112233` was silently ignored. Done in `000d254`, `aae21d9`,
    `d9ef70a`.

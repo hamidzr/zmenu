@@ -11,6 +11,9 @@ pub const Options = struct {
     preserve_order: bool = false,
     limit: usize = 0,
     levenshtein_fallback: bool = true,
+    /// suggest for a typo in a query of several words too; off where the typed
+    /// text has a use of its own, which a suggestion would take Enter from
+    phrase_suggestions: bool = true,
 };
 
 pub const Match = struct {

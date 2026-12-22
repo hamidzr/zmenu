@@ -8,8 +8,9 @@ const min_query_len: usize = 4;
 
 /// Suggest labels with a word within the distance threshold of the query,
 /// so typos like "chrme" find "Google Chrome" without whole-label noise. The
-/// words of a longer query are checked one by one, sharing the threshold.
-pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matches: *std.ArrayList(types.Match)) void {
+/// words of a longer query are checked one by one, sharing the threshold, when
+/// `phrases` is set.
+pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, phrases: bool, matches: *std.ArrayList(types.Match)) void {
     if (query.len < min_query_len) return;
 
     var max_len: usize = query.len;
@@ -38,7 +39,7 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matc
         if (already_matched) continue;
         var distance: usize = std.math.maxInt(usize);
         if (whole_query) distance = bestWordDistance(query, label, row_buffer, ignore_case);
-        if (several_words) distance = @min(distance, tokensDistance(query, label, row_buffer));
+        if (several_words and phrases) distance = @min(distance, tokensDistance(query, label, row_buffer));
         if (distance <= levenshtein_distance_threshold) {
             matches.appendAssumeCapacity(.{
                 .index = idx,
@@ -141,7 +142,7 @@ test "fallback keeps words at the length-difference boundary" {
     var buf: [8]types.Match = undefined;
     var matches = std.ArrayList(types.Match).initBuffer(&buf);
     // "abcd" -> "abcdef" is two insertions; "abcdefg" is three and must be dropped
-    appendFallbackMatches(&.{ "abcdef", "abcdefg", "xbcd", "abc" }, "abcd", &matches);
+    appendFallbackMatches(&.{ "abcdef", "abcdefg", "xbcd", "abc" }, "abcd", true, &matches);
     try std.testing.expectEqual(@as(usize, 3), matches.items.len);
     try std.testing.expectEqual(@as(usize, 0), matches.items[0].index);
     try std.testing.expectEqual(@as(i32, -2), matches.items[0].score);
@@ -152,14 +153,14 @@ test "fallback keeps words at the length-difference boundary" {
 test "fallback ignores queries shorter than four chars" {
     var buf: [8]types.Match = undefined;
     var matches = std.ArrayList(types.Match).initBuffer(&buf);
-    appendFallbackMatches(&.{ "ab", "abc", "xyz" }, "abc", &matches);
+    appendFallbackMatches(&.{ "ab", "abc", "xyz" }, "abc", true, &matches);
     try std.testing.expectEqual(@as(usize, 0), matches.items.len);
 }
 
 test "fallback compares against label words, not the whole label" {
     var buf: [8]types.Match = undefined;
     var matches = std.ArrayList(types.Match).initBuffer(&buf);
-    appendFallbackMatches(&.{ "Google Chrome Dev", "Safari", "Chromium - release notes" }, "chrme", &matches);
+    appendFallbackMatches(&.{ "Google Chrome Dev", "Safari", "Chromium - release notes" }, "chrme", true, &matches);
     try std.testing.expectEqual(@as(usize, 1), matches.items.len);
     try std.testing.expectEqual(@as(usize, 0), matches.items[0].index);
     try std.testing.expectEqual(@as(i32, -1), matches.items[0].score);

@@ -351,7 +351,9 @@ pub const Model = struct {
         const text = query[self.search_offset..];
         var fold_buf: [512]u8 = undefined;
         const folded_query = search.fold.foldBuf(&fold_buf, text);
-        search.filterDocs(self.docs, candidates, folded_query, opts, &self.matches, &self.regular, &self.view);
+        var options = opts;
+        if (self.active_scope == null and self.hasFallbacks()) options.phrase_suggestions = false;
+        search.filterDocs(self.docs, candidates, folded_query, options, &self.matches, &self.regular, &self.view);
         // the counter reports the rows shown, so a result limit caps it too
         self.match_count = self.regular.items.len;
         for (self.matches.items) |match| {
@@ -456,6 +458,13 @@ pub const Model = struct {
             const rest = template.prefixRemainder(item.template_prefix, query) orelse continue;
             self.appendExpandedRow(item_index, rest, rest, null);
         }
+    }
+
+    fn hasFallbacks(self: *const Model) bool {
+        for (self.templates.items) |item_index| {
+            if (self.items[item_index].template == .fallback) return true;
+        }
+        return false;
     }
 
     /// a row for every template item of `kind`, in the order supplied
@@ -1123,6 +1132,20 @@ test "fallbacks show only for a non-empty query with no regular match" {
     try std.testing.expectEqualStrings("zzqq", model.rows.items[1].expanded.?.arg);
     try std.testing.expectEqual(@as(usize, 0), model.match_count);
     try std.testing.expectEqual(@as(isize, 0), model.selected);
+}
+
+test "a typo in a query of several words does not hide the fallbacks" {
+    const allocator = std.testing.allocator;
+    var model = try launcherModel(allocator);
+    defer model.deinit(allocator);
+    try model.appendItems(allocator, &.{idItem("mouse", "Open Mouse Settings")});
+    model.applyFilter("open house", .{});
+    try expectRows(&model, &.{ "Search the web for open house", "Look up open house" });
+
+    // without them the suggestion is the only thing to show
+    try model.setItems(allocator, &.{idItem("mouse", "Open Mouse Settings")});
+    model.applyFilter("open house", .{});
+    try expectRows(&model, &.{"Open Mouse Settings"});
 }
 
 test "prefix rows come before fallbacks when nothing else matches" {

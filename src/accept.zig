@@ -1,5 +1,6 @@
 const std = @import("std");
 const io_compat = @import("io_compat.zig");
+const appconfig = @import("config.zig");
 const menu = @import("menu.zig");
 const mods_mod = @import("mods.zig");
 
@@ -147,6 +148,26 @@ test "no matches keeps the menu open in ipc-only, else custom or ignore" {
     try std.testing.expect(decide(arena.allocator(), &model, true, true, "zzz", .{}) == .ignore);
     try std.testing.expect(decide(arena.allocator(), &model, false, false, "zzz", .{}) == .ignore);
     try expectOutput(decide(arena.allocator(), &model, false, true, "zzz", .{}), "zzz", "zzz");
+}
+
+test "a typo suggestion never takes Enter from typed text of several words" {
+    const allocator = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const items = try allocator.alloc(menu.MenuItem, 1);
+    items[0] = .{ .label = "Fix logic page", .index = 0, .icon = null };
+    var model = try menu.Model.init(allocator, items, false);
+    defer model.deinit(allocator);
+
+    var config = appconfig.defaults();
+    const query = "fix login page";
+    model.applyFilter(query, config.searchOptions());
+    try expectOutput(decide(arena.allocator(), &model, config.ipc_only, config.accept_custom_selection, query, .{}), query, query);
+
+    // with no use for the typed text the suggestion is welcome
+    config.accept_custom_selection = false;
+    model.applyFilter(query, config.searchOptions());
+    try expectOutput(decide(arena.allocator(), &model, config.ipc_only, config.accept_custom_selection, query, .{}), "Fix logic page", "Fix logic page");
 }
 
 test "splice adds fields, escapes values and lets the injected value win" {

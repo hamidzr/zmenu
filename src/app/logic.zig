@@ -105,7 +105,7 @@ fn setFrameX(view: objc.Object, x: f64, width: f64) void {
 }
 
 pub fn applyFilter(app_state: *state.AppState, query: []const u8) void {
-    app_state.view().applyFilter(query, app_state.config.search);
+    app_state.view().applyFilter(query, app_state.config.searchOptions());
     refreshView(app_state, query);
 }
 
@@ -120,7 +120,7 @@ pub fn applyItemUpdate(app_state: *state.AppState, rows_changed: bool) void {
         return;
     }
     const query = currentQuery(app_state);
-    app_state.model.applyFilterKeepSelection(query, app_state.config.search);
+    app_state.model.applyFilterKeepSelection(query, app_state.config.searchOptions());
     refreshView(app_state, query);
 }
 
