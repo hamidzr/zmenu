@@ -616,9 +616,6 @@ pub const Model = struct {
         const to_add = filter_result.items;
         if (to_add.len == 0) return;
         self.captureAnchor();
-        if (self.anchor) |*anchor| {
-            if (anchor.item) |*index| index.* += to_add.len;
-        }
 
         const old_items = self.items;
         const old_docs = self.docs;
@@ -650,6 +647,10 @@ pub const Model = struct {
         self.items = items;
         self.docs = docs;
         self.scores = scores;
+
+        if (self.anchor) |*anchor| {
+            if (anchor.item) |*index| index.* += to_add.len;
+        }
 
         allocator.free(old_items);
         allocator.free(old_docs);
