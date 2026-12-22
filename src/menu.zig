@@ -60,6 +60,8 @@ const Anchor = struct {
     key: []u8,
     by_id: bool,
     row: usize,
+    /// how many rows above it match the key too: labels need not be unique
+    ordinal: usize,
 };
 
 pub const stdin_max_bytes: usize = 16 * 1024 * 1024;
@@ -329,7 +331,11 @@ pub const Model = struct {
         const row = self.selectedRow() orelse return;
         const item = self.items[self.rows.items[row].item];
         const key = self.allocator.dupe(u8, item.id orelse item.label) catch return;
-        self.anchor = .{ .key = key, .by_id = item.id != null, .row = row };
+        var anchor: Anchor = .{ .key = key, .by_id = item.id != null, .row = row, .ordinal = 0 };
+        for (self.rows.items[0..row]) |above| {
+            if (anchorMatches(anchor, self.items[above.item])) anchor.ordinal += 1;
+        }
+        self.anchor = anchor;
     }
 
     fn anchorMatches(anchor: Anchor, item: MenuItem) bool {
@@ -537,8 +543,8 @@ pub const Model = struct {
     }
 
     /// items changed under an unchanged query: if the user moved the
-    /// selection, keep it on the same item (id, else label), else on the same
-    /// row clamped; otherwise select the top row
+    /// selection, keep it on the same item (id, else label and which of the rows
+    /// with that label), else on the same row clamped; otherwise select the top row
     pub fn applyFilterKeepSelection(self: *Model, query: []const u8, opts: search.Options) void {
         // meta-only updates (scopes, loading) reach this without touching items,
         // so no item mutation captured the anchor yet
@@ -552,13 +558,14 @@ pub const Model = struct {
         }
         self.selected = 0;
         const anchor = self.anchor orelse return;
-        for (self.rows.items, 0..) |row_data, row| {
-            if (anchorMatches(anchor, self.items[row_data.item])) {
-                self.selected = @intCast(row);
-                return;
-            }
-        }
         self.selected = @intCast(@min(anchor.row, count - 1));
+        var ordinal: usize = 0;
+        for (self.rows.items, 0..) |row_data, row| {
+            if (!anchorMatches(anchor, self.items[row_data.item])) continue;
+            self.selected = @intCast(row);
+            if (ordinal == anchor.ordinal) return;
+            ordinal += 1;
+        }
     }
 
     pub fn appendItems(self: *Model, allocator: std.mem.Allocator, new_items: []const MenuItem) !void {
@@ -599,6 +606,12 @@ pub const Model = struct {
         const to_add = filter_result.items;
         if (to_add.len == 0) return;
         self.captureAnchor();
+        // new items with the same label land above the chosen one
+        if (self.anchor) |*anchor| {
+            for (to_add) |item| {
+                if (anchorMatches(anchor.*, item)) anchor.ordinal += 1;
+            }
+        }
 
         const old_items = self.items;
         const old_docs = self.docs;
@@ -1384,4 +1397,24 @@ test "search ignores case and accents beyond ASCII and Latin-1" {
             try std.testing.expectEqual(case[1], model.rows.items[0].item);
         }
     }
+}
+
+test "an update keeps the chosen one of several items with the same label" {
+    const allocator = std.testing.allocator;
+    var model = try Model.init(allocator, try testItems(allocator, &.{ "Inbox", "Notes", "Inbox" }), false);
+    defer model.deinit(allocator);
+    model.applyFilter("", .{});
+    model.moveSelection(2);
+    try model.appendItems(allocator, &.{idItem(null, "Later")});
+    model.applyFilterKeepSelection("", .{});
+    try std.testing.expectEqual(@as(isize, 2), model.selected);
+
+    try model.prependItems(allocator, &.{ idItem(null, "Inbox"), idItem(null, "New") });
+    model.applyFilterKeepSelection("", .{});
+    try std.testing.expectEqual(@as(isize, 4), model.selected);
+
+    // fewer of them left: the last one, not an unrelated row
+    try model.setItems(allocator, &.{ idItem(null, "Inbox"), idItem(null, "Notes") });
+    model.applyFilterKeepSelection("", .{});
+    try std.testing.expectEqual(@as(isize, 0), model.selected);
 }
