@@ -596,6 +596,8 @@ test "a typo in one word of a longer query still gets suggestions" {
     try expectOrderWith(&labels, "Google chorme", .{}, &.{0});
     // numbers are not typos of each other, nor are scattered fragments
     try expectOrderWith(&.{"issue 1234 crash"}, "issue 1239", .{}, &.{});
+    try expectOrderWith(&.{ "Report 12024", "Report 2024" }, "reprot 2024", .{}, &.{1});
+    try expectOrderWith(&.{"Item 1"}, "item 2", .{}, &.{});
     try expectOrderWith(&.{"tobacco beet"}, "to be", .{ .method = .direct }, &.{});
     // the other words have to be there as typed
     try expectOrderWith(&labels, "chorme xyz", .{}, &.{});

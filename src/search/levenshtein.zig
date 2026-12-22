@@ -21,6 +21,8 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matc
     defer std.heap.page_allocator.free(row_buffer);
 
     const several_words = std.mem.indexOfScalar(u8, query, ' ') != null;
+    // "item 2" is two edits from "item", which says nothing about the number
+    const whole_query = !several_words or !hasDigit(query);
     const ignore_case = !util.hasUpperAscii(query);
     // fallbacks appended below have index < idx (labels ascend), so only the
     // primary matches can equal idx; scanning just those keeps this linear
@@ -34,7 +36,8 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, matc
             }
         }
         if (already_matched) continue;
-        var distance = bestWordDistance(query, label, row_buffer, ignore_case);
+        var distance: usize = std.math.maxInt(usize);
+        if (whole_query) distance = bestWordDistance(query, label, row_buffer, ignore_case);
         if (several_words) distance = @min(distance, tokensDistance(query, label, row_buffer));
         if (distance <= levenshtein_distance_threshold) {
             matches.appendAssumeCapacity(.{
@@ -49,16 +52,31 @@ fn isWordByte(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c >= 0x80;
 }
 
+fn hasDigit(text: []const u8) bool {
+    return std.mem.indexOfAny(u8, text, "0123456789") != null;
+}
+
+/// whether the label contains the token, not counting the tail of a longer
+/// number ("2024" in "12024")
+fn containsWord(label: []const u8, token: []const u8) bool {
+    if (!std.ascii.isDigit(token[0])) return util.containsInsensitive(label, token);
+    var from: usize = 0;
+    while (std.ascii.findIgnoreCasePos(label, from, token)) |at| : (from = at + 1) {
+        if (at == 0 or !std.ascii.isDigit(label[at - 1])) return true;
+    }
+    return false;
+}
+
 /// Total distance of the query's space-separated words, maxInt past the
 /// threshold or when no word has a typo. A word the label contains costs
-/// nothing; short words and numbers have to be there as typed.
+/// nothing; short words have to be there, and numbers from their first digit on.
 fn tokensDistance(query: []const u8, label: []const u8, row: []usize) usize {
     const miss = std.math.maxInt(usize);
     var total: usize = 0;
     var tokens = std.mem.tokenizeScalar(u8, query, ' ');
     while (tokens.next()) |token| {
-        if (util.containsInsensitive(label, token)) continue;
-        if (token.len < min_query_len or std.mem.indexOfAny(u8, token, "0123456789") != null) return miss;
+        if (containsWord(label, token)) continue;
+        if (token.len < min_query_len or hasDigit(token)) return miss;
         total +|= bestWordDistance(token, label, row, !util.hasUpperAscii(token));
         if (total > levenshtein_distance_threshold) return miss;
     }
