@@ -47,11 +47,13 @@ const Value = struct {
         return .{ .v = v, .err = carried + if (exact) 0 else std.math.floatEps(f64) * @abs(v) };
     }
 
-    /// 0 when fractions cancel down to rounding noise (0.1+0.2-0.3)
+    /// 0 when fractions cancel down to rounding noise (0.1+0.2-0.3): within the
+    /// error, and tiny next to what was added, as the bound can be far too wide
     fn add(a: Value, b: Value) Value {
         const sum = rounded(a.v + b.v, a.err + b.err);
         const integers = @trunc(a.v) == a.v and @trunc(b.v) == b.v;
-        return if (!integers and @abs(sum.v) <= sum.err) .{ .v = 0 } else sum;
+        const cancelled = @abs(sum.v) <= 1e-9 * @max(@abs(a.v), @abs(b.v));
+        return if (!integers and cancelled and @abs(sum.v) <= sum.err) .{ .v = 0 } else sum;
     }
 
     fn negate(a: Value) Value {
@@ -506,12 +508,15 @@ test "sums that cancel out are zero, not float noise" {
     try std.testing.expect(evaluate("1.00000001-1").? > 0);
     var buf: [format_buf_len]u8 = undefined;
     try std.testing.expectEqualStrings("1e-20", format(&buf, evaluate("0.00000000000000000003-0.00000000000000000002").?));
-    // integers are never noise
+    // integers are never noise, nor is a fraction added to what they leave
     const integers = [_]struct { []const u8, f64 }{
         .{ "1766400000000001-1766400000000000", 1 },
         .{ "9007199254740991-9007199254740990", 1 },
         .{ "2^53-(2^53-7)", 7 },
         .{ "10^16+4-10^16", 4 },
+        .{ "10^16-10^16+0.5", 0.5 },
+        .{ "10^16%3+0.5", 1.5 },
+        .{ "2^64%10+0.5", 6.5 },
     };
     for (integers) |case| try std.testing.expectEqual(case[1], evaluate(case[0]).?);
 }
