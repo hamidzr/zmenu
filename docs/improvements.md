@@ -35,16 +35,19 @@ No window was shown, so AppKit behavior needs the live check in item 8.
 7. **The calculator showed float noise** (wrong result). `0.1+0.2-0.3` gave
    5.55e-17. Values carry an error bound. Done in `9e8eedd`, `09ff1f3`,
    `c00615f`, `bc96368`. 40,000 random sums against exact fractions: 17,796 wrong
-   before, 1,798 after, none newly wrong.
+   before, 1,798 after, none newly wrong in that sample. The cost: a real
+   difference below about 1e-6 can now show 0, such as `1000000+2^-33-1000000`.
 
 Load time and memory: 200k items load into the model in 6.5 ms, a keystroke
 filters them in 9 to 20 ms, peak 117 MB. Nothing worth fixing found.
 
 Below the cutline:
 
-8. **Live check** (needs a visible menu). Bold match highlighting on a label
-   with a separate accent mark; selection staying put while an IPC client
-   streams same-named items.
+8. **Live check**. Highlighting and the selected row while items stream in were
+   checked offscreen on the real table, with updates pushed from another thread:
+   same-named items, a burst of 200 appends and prepends, a shrinking and an
+   empty `set`, accented labels. No problem found. Still open: a look at a
+   focused menu while typing.
 9. **A typo suggestion hides fallback rows and custom selection**, since both
    need zero matches. Recommended: keep fallback rows visible under suggestions.
    Product call.
