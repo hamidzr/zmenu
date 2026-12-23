@@ -54,23 +54,27 @@ fn matchTexts(texts: []const []const u8, trimmed: []const u8, opts: Options, mat
         .fuzzy1 => fuzzy.fuzzyScoreSearch(texts, trimmed, opts.preserve_order, matches),
     }
 
+    if (opts.preserve_order) std.mem.sort(Match, matches.items, {}, fuzzy.indexAsc);
     appendSuggestions(texts, trimmed, opts, matches);
-    if (opts.preserve_order) {
-        std.mem.sort(Match, matches.items, {}, fuzzy.indexAsc);
-    }
 }
 
 fn wantsSuggestions(opts: Options, matches: *const std.ArrayList(Match)) bool {
     return opts.levenshtein_fallback and matches.items.len < 3;
 }
 
-/// Adds typo suggestions, closest first, after the matches already found. Those
-/// keep their place whatever they scored: fuzzy1 scores can be negative.
+/// Adds typo suggestions, closest first or in input order (preserve-order),
+/// after the matches already found. Those keep their place whatever they
+/// scored: fuzzy1 scores can be negative.
 fn appendSuggestions(texts: []const []const u8, trimmed: []const u8, opts: Options, matches: *std.ArrayList(Match)) void {
     if (!wantsSuggestions(opts, matches)) return;
     const found = matches.items.len;
     levenshtein.appendFallbackMatches(texts, trimmed, opts.phrase_suggestions, matches);
-    std.mem.sort(Match, matches.items[found..], {}, fuzzy.scoreDescIndexAsc);
+    const suggestions = matches.items[found..];
+    if (opts.preserve_order) {
+        std.mem.sort(Match, suggestions, {}, fuzzy.indexAsc);
+    } else {
+        std.mem.sort(Match, suggestions, {}, fuzzy.scoreDescIndexAsc);
+    }
 }
 
 /// Like `filterIndices` for items searched by label, subtitle and keywords.
@@ -98,11 +102,11 @@ pub fn filterDocs(
         switch (opts.method) {
             .fuzzy, .default => {
                 fuzzy.fuzzyDocSearch(docs, candidates, trimmed, matches);
+                if (opts.preserve_order) std.mem.sort(Match, matches.items, {}, fuzzy.indexAsc);
                 if (wantsSuggestions(opts, matches)) {
                     fillView(view, docs, candidates, .label);
                     appendSuggestions(view.items, trimmed, opts, matches);
                 }
-                if (opts.preserve_order) std.mem.sort(Match, matches.items, {}, fuzzy.indexAsc);
             },
             else => {
                 fillView(view, docs, candidates, .haystack);
@@ -246,7 +250,7 @@ test "levenshtein fallback returns closest matches when enabled" {
     try std.testing.expectEqual(@as(usize, 0), out.items[1]);
 }
 
-test "preserve order applies to fallback matches before result limit" {
+test "preserve order lists real matches before suggestions, also under a result limit" {
     const labels = [_][]const u8{ "abc", "abcde", "wxyzq" };
     var matches = std.ArrayList(Match).empty;
     var out = std.ArrayList(usize).empty;
@@ -256,13 +260,27 @@ test "preserve order applies to fallback matches before result limit" {
     try matches.ensureTotalCapacity(std.testing.allocator, labels.len);
     try out.ensureTotalCapacity(std.testing.allocator, labels.len);
 
+    // "abcde" contains the query, "abc" is a guess
     const methods = [_]SearchMethod{ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default };
     for (methods) |method| {
         filterIndices(labels[0..], "abcd", .{ .method = method, .preserve_order = true }, &matches, &out);
-        try std.testing.expectEqualSlices(usize, &[_]usize{ 0, 1 }, out.items);
+        try std.testing.expectEqualSlices(usize, &[_]usize{ 1, 0 }, out.items);
 
         filterIndices(labels[0..], "abcd", .{ .method = method, .preserve_order = true, .limit = 1 }, &matches, &out);
-        try std.testing.expectEqualSlices(usize, &[_]usize{0}, out.items);
+        try std.testing.expectEqualSlices(usize, &[_]usize{1}, out.items);
+    }
+}
+
+test "preserve order keeps input order within real matches and within suggestions" {
+    // by score "report" and "raport" would come first in their groups
+    const labels = [_][]const u8{ "ropart", "my report", "raport", "report" };
+    const docs = [_]Doc{ doc("ropart", "", ""), doc("my report", "", ""), doc("raport", "", ""), doc("report", "", "") };
+    var run = try DocRun.init(docs.len);
+    defer run.deinit();
+    for ([_]SearchMethod{ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
+        const opts = Options{ .method = method, .preserve_order = true };
+        try expectOrderWith(&labels, "report", opts, &.{ 1, 3, 0, 2 });
+        try std.testing.expectEqualSlices(usize, &.{ 1, 3, 0, 2 }, run.filter(&docs, &all_four, "report", opts));
     }
 }
 

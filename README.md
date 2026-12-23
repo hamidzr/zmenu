@@ -108,7 +108,7 @@ Sizes are floating-point points.
 | `GMENU_SECONDARY_TEXT_COLOR` | Secondary text color | system (follows Light/Dark) |
 | `GMENU_SELECTION_COLOR` | Selected row highlight | system accent color |
 | `GMENU_SEARCH_METHOD` | `direct`, `fuzzy`, `fuzzy1`, `fuzzy3`, or `default` (= `fuzzy`) | `fuzzy` |
-| `GMENU_PRESERVE_ORDER` | Keep input order instead of sorting matches by score | `false` |
+| `GMENU_PRESERVE_ORDER` | Keep input order instead of sorting matches by score; typo suggestions still come after real matches, in input order too | `false` |
 | `GMENU_LEVENSHTEIN_FALLBACK` | Add edit-distance matches when fewer than 3 results match | `true` |
 | `GMENU_AUTO_ACCEPT` | Accept a single item automatically (see `--auto-accept` notes above); never a typo suggestion | `false` |
 | `GMENU_ACCEPT_CUSTOM_SELECTION` | Enter with no matches prints the typed query (not in `--ipc-only`) | `true` |
