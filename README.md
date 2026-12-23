@@ -67,7 +67,7 @@ Environment overrides are listed under [Environment variables](#environment-vari
 Rounded corners (14pt) and a translucent adaptive (`popover`) vibrancy material are on by default; disable
 with `--no-vibrancy` or set `corner_radius`/`vibrancy` in the config file.
 Theme colors accept hex strings like `#RRGGBB` or `#RRGGBBAA`. Empty/`none`/`default` (the default for every color) uses dynamic system colors: the selection follows the accent color, text follows Light/Dark mode, and the window switches with the system appearance. Size tuning is available via `field_height`, `padding`, and the column width settings.
-`--auto-accept` fires immediately in classic mode, waits for stdin EOF in `--follow-stdin`, and stays disabled in `--ipc-only` because that stream never naturally closes. It never fires on a query restored from the cache until you edit it.
+`--auto-accept` fires immediately in classic mode, waits for stdin EOF in `--follow-stdin`, and stays disabled in `--ipc-only` because that stream never naturally closes. It never fires on a query restored from the cache until you edit it, nor on a typo suggestion: a lone guess waits for Enter.
 A bad setting stops startup with exit 1 and one stderr line naming its source, such as `zmenu: --padding: needs a value` or `zmenu: <path> line 3: alternateRows: expected true or false ..., got "maybe"`. Unknown flags (for example `--folow-stdin`) only print a `zmenu: ignoring unknown flag` warning, so callers can pass flags a given build does not know.
 
 
@@ -110,7 +110,7 @@ Sizes are floating-point points.
 | `GMENU_SEARCH_METHOD` | `direct`, `fuzzy`, `fuzzy1`, `fuzzy3`, or `default` (= `fuzzy`) | `fuzzy` |
 | `GMENU_PRESERVE_ORDER` | Keep input order instead of sorting matches by score | `false` |
 | `GMENU_LEVENSHTEIN_FALLBACK` | Add edit-distance matches when fewer than 3 results match | `true` |
-| `GMENU_AUTO_ACCEPT` | Accept a single item automatically (see `--auto-accept` notes above) | `false` |
+| `GMENU_AUTO_ACCEPT` | Accept a single item automatically (see `--auto-accept` notes above); never a typo suggestion | `false` |
 | `GMENU_ACCEPT_CUSTOM_SELECTION` | Enter with no matches prints the typed query (not in `--ipc-only`) | `true` |
 | `GMENU_NUMERIC_SELECTION_MODE` | `on`, `off`, or `auto` (shortcuts only when at most 9 items match) | `auto` |
 | `GMENU_NO_NUMERIC_SELECTION` | Legacy alias: true sets mode `off`, false sets `on`; `GMENU_NUMERIC_SELECTION_MODE` wins if both are set | unset |
@@ -162,7 +162,7 @@ Example stdout:
 - Numeric selection defaults to `numeric_selection_mode: auto`. In the GUI it always shows Cmd+1..9 hints on the first nine rows; in terminal mode (plain digits) it enables them only when results are `<= 9` and the query does not end in a digit.
 - Set `numeric_selection_mode: on` to always enable numeric shortcuts, or `off` to always disable them.
 - `no_numeric_selection` and `GMENU_NO_NUMERIC_SELECTION` are still supported as legacy on/off aliases.
-- Terminal mode (`--terminal`) filters and ranks like the GUI (`--search-method`). Up/Down, Tab/Shift-Tab and Ctrl-N/P move the selection, Home/End and PageUp/PageDown jump (clamped), Enter accepts it, digits pick a hinted row, Ctrl+L clears the query, and Esc or Ctrl-C cancels (exit 2). It also honors the query cache (restores the last query with a menu id, saves query and selection on accept) and `--auto-accept` on a singleton, never on a restored query until you edit it.
+- Terminal mode (`--terminal`) filters and ranks like the GUI (`--search-method`). Up/Down, Tab/Shift-Tab and Ctrl-N/P move the selection, Home/End and PageUp/PageDown jump (clamped), Enter accepts it, digits pick a hinted row, Ctrl+L clears the query, and Esc or Ctrl-C cancels (exit 2). It also honors the query cache (restores the last query with a menu id, saves query and selection on accept) and `--auto-accept` on a singleton, never on a typo suggestion or on a restored query until you edit it.
 
 ## Development
 

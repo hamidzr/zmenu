@@ -44,6 +44,7 @@ pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, phra
             matches.appendAssumeCapacity(.{
                 .index = idx,
                 .score = distanceScore(distance),
+                .suggested = true,
             });
         }
     }

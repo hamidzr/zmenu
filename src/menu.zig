@@ -526,6 +526,16 @@ pub const Model = struct {
         return self.rows.items.len;
     }
 
+    /// Whether `--auto-accept` may take the only row: a typo suggestion is a
+    /// guess, so it waits for the user. Valid after a filter.
+    pub fn autoAcceptable(self: *const Model) bool {
+        if (self.rows.items.len != 1) return false;
+        // a lone template row has no match behind it
+        if (self.regular.items.len == 0) return true;
+        // `regular` is the start of `matches`, in the same order
+        return !self.matches.items[0].suggested;
+    }
+
     pub fn rowItem(self: *const Model, row: usize) *const MenuItem {
         return &self.items[self.rows.items[row].item];
     }
@@ -1132,6 +1142,37 @@ test "fallbacks show only for a non-empty query with no regular match" {
     try std.testing.expectEqualStrings("zzqq", model.rows.items[1].expanded.?.arg);
     try std.testing.expectEqual(@as(usize, 0), model.match_count);
     try std.testing.expectEqual(@as(isize, 0), model.selected);
+}
+
+test "auto-accept takes a lone real match, never a lone typo suggestion" {
+    const allocator = std.testing.allocator;
+    var model = try Model.init(allocator, try testItems(allocator, &.{ "Safari", "Notes" }), false);
+    defer model.deinit(allocator);
+
+    for ([_]search.SearchMethod{ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
+        for ([_]bool{ false, true }) |preserve_order| {
+            const opts: search.Options = .{ .method = method, .preserve_order = preserve_order };
+            model.applyFilter("safari", opts);
+            try std.testing.expect(model.autoAcceptable());
+            model.applyFilter("safarj", opts);
+            try std.testing.expectEqual(@as(usize, 1), model.rowCount());
+            try std.testing.expect(!model.autoAcceptable());
+            model.applyFilter("", opts);
+            try std.testing.expect(!model.autoAcceptable());
+        }
+    }
+
+    // a limit that hides everything but a suggestion does not make it real
+    model.applyFilter("safarj", .{ .limit = 1 });
+    try std.testing.expect(!model.autoAcceptable());
+}
+
+test "auto-accept takes the only item there is without a query" {
+    const allocator = std.testing.allocator;
+    var model = try Model.init(allocator, try testItems(allocator, &.{"Safari"}), false);
+    defer model.deinit(allocator);
+    model.applyFilter("", .{});
+    try std.testing.expect(model.autoAcceptable());
 }
 
 test "a typo in a query of several words does not hide the fallbacks" {

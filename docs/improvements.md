@@ -49,7 +49,7 @@ Below the cutline:
    need zero matches. Recommended: keep fallback rows visible under suggestions.
    Product call.
 10. **`--auto-accept` can take a lone typo suggestion** (from reading the code).
-    Recommended: only accept real matches. Product call.
+    Fixed after the round: a lone suggestion stays listed and waits for Enter.
 11. **Accepting a label over 64 KiB loses the restored query**: `cache.load`
     fails with StreamTooLong. Rare; recommended: do not store such a selection.
 12. **Malformed unquoted colors (`text_color: #abc`) are ignored silently**,

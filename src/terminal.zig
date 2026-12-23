@@ -319,10 +319,10 @@ pub const Session = struct {
         return self.restored;
     }
 
-    /// --auto-accept on a singleton, but never on a query the user has not
-    /// touched since it was restored from the cache (as in the GUI)
+    /// --auto-accept on a singleton, but never on a typo suggestion or a query
+    /// the user has not touched since it was restored from the cache (as in the GUI)
     pub fn shouldAutoAccept(self: *const Session) bool {
-        return self.auto_accept and !self.restored and self.model.rowCount() == 1;
+        return self.auto_accept and !self.restored and self.model.autoAcceptable();
     }
 
     /// remember query + selection for the next launch, as the GUI does on accept
@@ -791,6 +791,21 @@ test "Session auto-accepts a singleton from a typed query and saves cache on acc
     const loaded = (try cache.load(allocator, "work")).?;
     try std.testing.expectEqualStrings("al", loaded.last_query);
     try std.testing.expectEqualStrings("alpha", loaded.last_selection);
+}
+
+test "Session never auto-accepts a typo suggestion" {
+    const allocator = std.testing.allocator;
+    var config = appconfig.defaults();
+    config.auto_accept = true;
+    config.initial_query = "safarj";
+    var ui = try testSession(allocator, &.{ "Safari", "Notes" }, config);
+    defer ui.deinit(allocator);
+    // the suggestion is listed, and Enter still takes it
+    try std.testing.expectEqual(@as(usize, 1), ui.model.rowCount());
+    try std.testing.expect(!ui.shouldAutoAccept());
+    try std.testing.expectEqualStrings("Safari", ui.pick(allocator).?);
+    // correcting the typo makes it a real match
+    try std.testing.expectEqual(Session.Step.accept, try ui.handle(allocator, .backspace));
 }
 
 test "Session pick prints the raw label bytes, NUL included" {

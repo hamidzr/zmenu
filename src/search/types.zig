@@ -19,6 +19,8 @@ pub const Options = struct {
 pub const Match = struct {
     index: usize,
     score: i32,
+    /// a typo suggestion: a guess, not text the query matched
+    suggested: bool = false,
 };
 
 /// The text an item is searched by, all folded (see fold.zig). Subtitle and

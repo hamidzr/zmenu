@@ -197,8 +197,7 @@ fn updateMessage(app_state: *state.AppState) void {
 }
 
 pub fn maybeAutoAccept(app_state: *state.AppState, trigger: AutoAcceptTrigger) void {
-    const filtered_len = app_state.model.rowCount();
-    if (app_state.panel != null or !app_state.config.auto_accept or app_state.query_restored or !app_state.stream_closed or filtered_len != 1) {
+    if (app_state.panel != null or !app_state.config.auto_accept or app_state.query_restored or !app_state.stream_closed or !app_state.model.autoAcceptable()) {
         app_state.pending_stream_close_auto_accept = false;
         return;
     }
