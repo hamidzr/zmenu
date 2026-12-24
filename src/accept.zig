@@ -27,6 +27,9 @@ pub fn decide(arena: std.mem.Allocator, model: *menu.Model, ipc_only: bool, acce
     if (model.rows.items.len == 0) {
         // ipc-only has no custom selection: there is no payload to print
         if (ipc_only or !accept_custom_selection) return .ignore;
+        // nothing typed either, as before the first item of a stream: a blank
+        // line with exit 0 would look like a pick to the caller
+        if (std.mem.trim(u8, query, " \t").len == 0) return .ignore;
         return .{ .output = .{ .label = query, .output = query } };
     }
 
@@ -148,6 +151,23 @@ test "no matches keeps the menu open in ipc-only, else custom or ignore" {
     try std.testing.expect(decide(arena.allocator(), &model, true, true, "zzz", .{}) == .ignore);
     try std.testing.expect(decide(arena.allocator(), &model, false, false, "zzz", .{}) == .ignore);
     try expectOutput(decide(arena.allocator(), &model, false, true, "zzz", .{}), "zzz", "zzz");
+}
+
+test "Enter on an empty list with nothing typed is not a pick" {
+    const allocator = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    // --follow-stdin before its first item
+    var model = try menu.Model.init(allocator, try allocator.alloc(menu.MenuItem, 0), false);
+    defer model.deinit(allocator);
+
+    for ([_][]const u8{ "", "  " }) |query| {
+        model.applyFilter(query, .{});
+        try std.testing.expect(decide(arena.allocator(), &model, false, true, query, .{}) == .ignore);
+    }
+    // typed text is still a pick of its own, printed as typed
+    model.applyFilter(" new", .{});
+    try expectOutput(decide(arena.allocator(), &model, false, true, " new", .{}), " new", " new");
 }
 
 test "a typo suggestion never takes Enter from typed text of several words" {
