@@ -3,7 +3,7 @@ const types = @import("types.zig");
 const util = @import("util.zig");
 
 const levenshtein_distance_threshold: usize = 2;
-/// shorter queries are within the threshold of almost any short word
+/// in letters; shorter queries are within the threshold of almost any short word
 const min_query_len: usize = 4;
 
 /// Suggest labels with a word within the distance threshold of the query,
@@ -11,7 +11,7 @@ const min_query_len: usize = 4;
 /// words of a longer query are checked one by one, sharing the threshold, when
 /// `phrases` is set.
 pub fn appendFallbackMatches(labels: []const []const u8, query: []const u8, phrases: bool, matches: *std.ArrayList(types.Match)) void {
-    if (query.len < min_query_len) return;
+    if (letterCount(query) < min_query_len) return;
 
     var max_len: usize = query.len;
     for (labels) |label| {
@@ -54,6 +54,11 @@ fn isWordByte(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c >= 0x80;
 }
 
+/// code points, or bytes for invalid UTF-8
+fn letterCount(text: []const u8) usize {
+    return std.unicode.utf8CountCodepoints(text) catch text.len;
+}
+
 fn hasDigit(text: []const u8) bool {
     return std.mem.indexOfAny(u8, text, "0123456789") != null;
 }
@@ -78,7 +83,7 @@ fn tokensDistance(query: []const u8, label: []const u8, row: []usize) usize {
     var tokens = std.mem.tokenizeScalar(u8, query, ' ');
     while (tokens.next()) |token| {
         if (containsWord(label, token)) continue;
-        if (token.len < min_query_len or hasDigit(token)) return miss;
+        if (letterCount(token) < min_query_len or hasDigit(token)) return miss;
         total +|= bestWordDistance(token, label, row, !util.hasUpperAscii(token));
         if (total > levenshtein_distance_threshold) return miss;
     }
@@ -165,4 +170,23 @@ test "fallback compares against label words, not the whole label" {
     try std.testing.expectEqual(@as(usize, 1), matches.items.len);
     try std.testing.expectEqual(@as(usize, 0), matches.items[0].index);
     try std.testing.expectEqual(@as(i32, -1), matches.items[0].score);
+}
+
+test "short non-Latin words and single emoji are too short for a suggestion" {
+    var buf: [8]types.Match = undefined;
+    var matches = std.ArrayList(types.Match).initBuffer(&buf);
+    const labels = [_][]const u8{ "нет", "дом", "בית", "\u{1F600} grin", "\u{1F389} party" };
+    // three letters or one emoji, but four or more bytes; also as one word of several
+    for ([_][]const u8{ "кот", "том", "בוא", "\u{1F60E}", "\u{1F41B}", "\u{1F60E} grin", "нет кот" }) |query| {
+        appendFallbackMatches(&labels, query, true, &matches);
+        try std.testing.expectEqual(@as(usize, 0), matches.items.len);
+    }
+}
+
+test "longer non-Latin typos are still suggested" {
+    var buf: [8]types.Match = undefined;
+    var matches = std.ArrayList(types.Match).initBuffer(&buf);
+    appendFallbackMatches(&.{ "почта", "работа" }, "работф", true, &matches);
+    try std.testing.expectEqual(@as(usize, 1), matches.items.len);
+    try std.testing.expectEqual(@as(usize, 1), matches.items[0].index);
 }
