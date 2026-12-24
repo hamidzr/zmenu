@@ -80,11 +80,12 @@ pub fn isBoundary(label: []const u8, index: usize) bool {
 
 fn isSubsequence(token: []const u8, label: []const u8) bool {
     var ti: usize = 0;
-    for (label) |c| {
-        if (util.charsEqual(c, token[ti], true)) {
-            ti += 1;
-            if (ti == token.len) return true;
-        }
+    var j: usize = 0;
+    while (j < label.len) {
+        const len = util.wholeCharAt(token, ti, label, j);
+        ti += len;
+        if (ti == token.len) return true;
+        j += @max(len, 1);
     }
     return false;
 }
@@ -124,6 +125,8 @@ fn acronymScore(token: []const u8, label: []const u8) ?i32 {
 /// acronym score; when `positions` is given it receives the label index of each
 /// token char (it must hold token.len entries)
 fn acronymMatch(token: []const u8, label: []const u8, positions: ?[]usize) ?i32 {
+    // the rest of a character is never a word start of its own
+    for (1..token.len) |i| if (util.continuesChar(token, i)) return null;
     var ti: usize = 0;
     var starts_label = false;
     for (label, 0..) |c, j| {
@@ -157,6 +160,8 @@ fn dpFirstRow(token: []const u8, label: []const u8, n: usize, cur: *Row) void {
 
 /// row i (>= 1) of the alignment table from row i - 1
 fn dpNextRow(token: []const u8, label: []const u8, n: usize, i: usize, prev: *const Row, cur: *Row) void {
+    // the rest of a character only follows its start directly
+    const adjacent_only = util.continuesChar(token, i);
     // best prev-row score ending at least one char before j, minus its gap
     var gap: i32 = unreachable_score;
     for (0..n) |j| {
@@ -167,7 +172,7 @@ fn dpNextRow(token: []const u8, label: []const u8, n: usize, i: usize, prev: *co
 
         var best: i32 = unreachable_score;
         if (j >= 1 and prev[j - 1] > reachable_floor) best = prev[j - 1] + contiguous_bonus;
-        if (i != 1 or isBoundary(label, j)) best = @max(best, gap);
+        if (!adjacent_only and (i != 1 or isBoundary(label, j))) best = @max(best, gap);
         if (best > reachable_floor) cur[j] = best + charScore(label, j);
     }
 }

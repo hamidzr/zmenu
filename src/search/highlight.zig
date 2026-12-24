@@ -107,6 +107,7 @@ fn consecPositions(label: []const u8, query: []const u8, out: []usize) ?[]usize 
     if (query.len == 0 or query.len > out.len) return null;
     var min: usize = 2;
     if (min > query.len) min = query.len;
+    while (min < query.len and util.continuesChar(query, min)) min += 1;
     if (label.len < min) return null;
     var i: usize = 0;
     while (i + min <= label.len) : (i += 1) {
@@ -118,11 +119,11 @@ fn consecPositions(label: []const u8, query: []const u8, out: []usize) ?[]usize 
         for (0..min) |n| out[n] = i + n;
         var query_index = min;
         var j = i + min;
-        while (j < label.len and query_index < query.len) : (j += 1) {
-            if (util.charsEqual(label[j], query[query_index], true)) {
-                out[query_index] = j;
-                query_index += 1;
-            }
+        while (j < label.len and query_index < query.len) {
+            const len = util.wholeCharAt(query, query_index, label, j);
+            for (0..len) |n| out[query_index + n] = j + n;
+            query_index += len;
+            j += @max(len, 1);
         }
         // like the matcher, only the first consecutive hit is tried
         return if (query_index == query.len) out[0..query.len] else null;
@@ -324,4 +325,25 @@ test "the label size limit counts folded text" {
     buf[max_label_bytes - 1] = 'x';
     try expectRanges(buf[0..max_label_bytes], "x", &.{.{ .start = max_label_bytes - 1, .end = max_label_bytes }});
     try expectRanges(buf[0 .. max_label_bytes + 1], "x", &.{});
+}
+
+test "highlight covers only whole characters of the query" {
+    const methods = [_]types.SearchMethod{ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default };
+    for (methods) |method| {
+        errdefer std.debug.print("{t}\n", .{method});
+        // bytes of the query spread over two other characters
+        try expectRangesMethod("\u{1F600} \u{1F389} party", "\u{1F60E}", method, &.{});
+        try expectRangesMethod("\u{1F618} \u{1F38E}", "\u{1F60E}", method, &.{});
+        try expectRangesMethod("\u{43A}\u{43E}\u{441} \u{2014}", "\u{43A}\u{43E}\u{440}", method, &.{});
+        try expectRangesMethod("\u{B098} \u{AC01}", "\u{B081}", method, &.{});
+        // a lookalike first
+        try expectRangesMethod("\u{1F600} \u{1F60E}", "\u{1F60E}", method, &.{.{ .start = 5, .end = 9 }});
+        if (method == .direct) continue;
+        try expectRangesMethod("\u{43A}\u{440}\u{43E}\u{43B}\u{442}", "\u{43A}\u{43E}\u{442}", method, &.{
+            .{ .start = 0, .end = 2 }, .{ .start = 4, .end = 6 }, .{ .start = 8, .end = 10 },
+        });
+        try expectRangesMethod("\u{1F600} \u{1F60E} \u{1F389}", "\u{1F600}\u{1F389}", method, &.{
+            .{ .start = 0, .end = 4 }, .{ .start = 10, .end = 14 },
+        });
+    }
 }

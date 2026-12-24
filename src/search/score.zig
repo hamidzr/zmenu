@@ -38,7 +38,10 @@ fn sahilm(pattern: []const u8, candidate: []const u8, positions: ?[]usize) ?i32 
     while (j < candidate.len) : (j += 1) {
         const candidate_char = candidate[j];
 
-        if (pattern_index < pattern.len and util.charsEqual(candidate_char, pattern[pattern_index], true)) {
+        if (pattern_index < pattern.len and util.charsEqual(candidate_char, pattern[pattern_index], true) and
+            // a character counts when all of it is here; the rest of it follows directly
+            if (util.continuesChar(pattern, pattern_index)) last_match_index == last_index else util.wholeCharAt(pattern, pattern_index, candidate, j) > 0)
+        {
             var score: i32 = 0;
             if (j == 0) score += first_char_match_bonus;
             if (std.ascii.isLower(last) and std.ascii.isUpper(candidate_char)) {
@@ -77,6 +80,7 @@ fn sahilm(pattern: []const u8, candidate: []const u8, positions: ?[]usize) ?i32 
                 total_score +|= best_score;
                 matched_count += 1;
                 last_match_index = matched_index;
+                matched_index = -1;
                 best_score = -1;
                 pattern_index += 1;
             }

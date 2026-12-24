@@ -620,3 +620,51 @@ test "a typo in one word of a longer query still gets suggestions" {
     // the other words have to be there as typed
     try expectOrderWith(&labels, "chorme xyz", .{}, &.{});
 }
+
+test "a character matches only as a whole in every method" {
+    const party = "\u{1F600} \u{1F389} party";
+    const doll = "\u{1F618} \u{1F38E}";
+    const korean = "\u{B098} \u{AC01}";
+    const cases = [_]struct { query: []const u8, labels: []const []const u8, expected: []const usize }{
+        .{ .query = "\u{1F60E}", .labels = &.{ party, doll }, .expected = &.{} },
+        .{ .query = "\u{1F60E}", .labels = &.{ party, "\u{1F60E} cool", doll }, .expected = &.{1} },
+        .{ .query = "\u{1F600}", .labels = &.{ party, doll }, .expected = &.{0} },
+        // the first byte of one letter and the second of another
+        .{ .query = "\u{43A}\u{43E}\u{440}", .labels = &.{ "\u{43A}\u{43E}\u{441} \u{2014}", "x \u{43A}\u{43E}\u{440}" }, .expected = &.{1} },
+        .{ .query = "a\u{440}", .labels = &.{ "a\u{441} \u{2014}", "a\u{440}" }, .expected = &.{1} },
+        .{ .query = "\u{B081}", .labels = &.{ korean, "\u{B081}" }, .expected = &.{1} },
+        // bytes of a character apart in text that is not valid UTF-8
+        .{ .query = "\u{1F60E}", .labels = &.{ "\xF0 \x9F \x98 \x8E", "\xF0\x9F\x98 \x8E", "\xF0\x9F\x98", "\xFF \u{1F60E}" }, .expected = &.{3} },
+        // a flag, a skin tone and a family are one emoji of several code points
+        .{ .query = "\u{1F1FA}\u{1F1F8}", .labels = &.{ "\u{1F1FA}\u{1F1E6} \u{1F1F7}\u{1F1F8}", "x \u{1F1FA}\u{1F1F8}" }, .expected = &.{1} },
+        .{ .query = "\u{1F44D}\u{1F3FD}", .labels = &.{ "\u{1F44D} \u{1F44B}\u{1F3FD}", "x \u{1F44D}\u{1F3FD}" }, .expected = &.{1} },
+        .{ .query = "\u{1F468}\u{200D}\u{1F467}", .labels = &.{ "\u{1F468}\u{200D}\u{1F4BB} \u{1F467}", "x \u{1F468}\u{200D}\u{1F467}" }, .expected = &.{1} },
+        .{ .query = "1\u{FE0F}\u{20E3}", .labels = &.{ "1 2\u{FE0F}\u{20E3}", "x 1\u{FE0F}\u{20E3}" }, .expected = &.{1} },
+    };
+    for ([_]SearchMethod{ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
+        for (cases) |case| {
+            errdefer std.debug.print("{t}: {s}\n", .{ method, case.query });
+            // suggestions off: a family emoji is long enough for one
+            const opts = Options{ .method = method, .levenshtein_fallback = false };
+            try expectOrderWith(case.labels, case.query, opts, case.expected);
+        }
+    }
+}
+
+test "whole characters still match loosely, in order and with gaps" {
+    // letters apart; emoji apart; an emoji without its skin tone; Latin around emoji
+    const cases = [_][2][]const u8{
+        .{ "\u{43A}\u{43E}\u{442}", "\u{43A}\u{440}\u{43E}\u{43B}\u{442}" },
+        .{ "\u{D55C}\u{AE00}", "\u{D55C} \u{AE08} \u{AE00}" },
+        .{ "\u{1F600}\u{1F389}", "\u{1F600} \u{1F60E} \u{1F389}" },
+        .{ "\u{1F44D}", "ok \u{1F44D}\u{1F3FD}" },
+        .{ "pa\u{1F389}y", "pa \u{1F38E} \u{1F389} x y" },
+        .{ "\u{1F600}y", "\xF0\x9F \u{1F600} x\xFFy" },
+    };
+    for ([_]SearchMethod{ .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
+        for (cases) |case| {
+            errdefer std.debug.print("{t}: {s}\n", .{ method, case[0] });
+            try expectOrderWith(&.{case[1]}, case[0], .{ .method = method, .levenshtein_fallback = false }, &.{0});
+        }
+    }
+}

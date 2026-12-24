@@ -90,7 +90,7 @@ fn fuzzySearchBruteOnIndices(
     for (0..count) |n| {
         const idx = labelIndex(indices, n);
         const label = labels[idx];
-        if (!containsSmartCase(label, query) and fuzzyContainsConsec(label, query, true, min_consecutive)) {
+        if (!containsSmartCase(label, query) and fuzzyContainsConsec(label, query, min_consecutive)) {
             matches.appendAssumeCapacity(.{ .index = idx, .score = 0 });
         }
     }
@@ -144,19 +144,20 @@ fn containsSmartCase(haystack: []const u8, needle: []const u8) bool {
     return util.containsInsensitive(haystack, needle);
 }
 
-fn fuzzyContainsConsec(s: []const u8, query: []const u8, ignore_case: bool, min_consecutive: usize) bool {
+fn fuzzyContainsConsec(s: []const u8, query: []const u8, min_consecutive: usize) bool {
     if (query.len == 0) return true;
 
     var min = min_consecutive;
     if (min < 1) min = 1;
     if (min > query.len) min = query.len;
+    while (min < query.len and util.continuesChar(query, min)) min += 1;
     if (s.len < min) return false;
 
     var i: usize = 0;
     while (i + min <= s.len) : (i += 1) {
         var k: usize = 0;
         while (k < min) : (k += 1) {
-            if (!util.charsEqual(s[i + k], query[k], ignore_case)) {
+            if (!util.charsEqual(s[i + k], query[k], true)) {
                 break;
             }
         }
@@ -164,10 +165,10 @@ fn fuzzyContainsConsec(s: []const u8, query: []const u8, ignore_case: bool, min_
 
         var query_index = min;
         var j = i + min;
-        while (j < s.len and query_index < query.len) : (j += 1) {
-            if (util.charsEqual(s[j], query[query_index], ignore_case)) {
-                query_index += 1;
-            }
+        while (j < s.len and query_index < query.len) {
+            const len = util.wholeCharAt(query, query_index, s, j);
+            query_index += len;
+            j += @max(len, 1);
         }
         // query[min..] is not a subsequence of this suffix, so it is not of any shorter one
         return query_index == query.len;
@@ -187,8 +188,8 @@ pub fn indexAsc(_: void, a: types.Match, b: types.Match) bool {
 
 test "consecutive match gives up after the first prefix hit that fails" {
     const long = "ab" ++ "ab" ++ "ab" ++ "ab" ++ "ab" ++ "ab" ++ "ab" ++ "ab" ++ "x";
-    try std.testing.expect(!fuzzyContainsConsec(long, "abz", true, 2));
-    try std.testing.expect(fuzzyContainsConsec(long, "abx", true, 2));
-    try std.testing.expect(fuzzyContainsConsec("xxabyyc", "abc", true, 2));
-    try std.testing.expect(!fuzzyContainsConsec("abab", "acb", true, 2));
+    try std.testing.expect(!fuzzyContainsConsec(long, "abz", 2));
+    try std.testing.expect(fuzzyContainsConsec(long, "abx", 2));
+    try std.testing.expect(fuzzyContainsConsec("xxabyyc", "abc", 2));
+    try std.testing.expect(!fuzzyContainsConsec("abab", "acb", 2));
 }
