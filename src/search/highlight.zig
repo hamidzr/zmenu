@@ -18,7 +18,7 @@ pub const Range = struct {
     end: usize,
 };
 
-/// longer labels, or queries, get no highlight
+/// labels longer than this once folded, or longer queries, get no highlight
 pub const max_label_bytes: usize = 512;
 pub const max_query_bytes: usize = 256;
 
@@ -30,7 +30,7 @@ pub fn matchRanges(label: []const u8, query: []const u8, method: types.SearchMet
     // offsets are only meaningful for text that converts to a string unchanged
     if (!std.unicode.utf8ValidateSlice(label)) return none;
     const trimmed = std.mem.trim(u8, query, " \t\r\n");
-    if (trimmed.len == 0 or trimmed.len > max_query_bytes or label.len > max_label_bytes) return none;
+    if (trimmed.len == 0 or trimmed.len > max_query_bytes) return none;
 
     var text_buf: [max_label_bytes]u8 = undefined;
     var starts: [max_label_bytes]u32 = undefined;
@@ -310,4 +310,18 @@ test "a match in a decomposed Korean or Japanese label covers whole letters" {
     try expectRanges(japanese, "ガ", &.{.{ .start = 0, .end = 6 }});
     try expectRanges(japanese, "ド", &.{.{ .start = 9, .end = 15 }});
     try expectRanges("ガイド", "\u{30C8}\u{3099}", &.{.{ .start = 6, .end = 9 }});
+}
+
+test "the label size limit counts folded text" {
+    var buf: [600]u8 = undefined;
+    // 60 syllables of 9 bytes fold to 3 bytes each
+    const syllable = "\u{1112}\u{1161}\u{11AB}";
+    for (0..60) |n| @memcpy(buf[n * syllable.len ..][0..syllable.len], syllable);
+    @memcpy(buf[540..544], ".txt");
+    try expectRanges(buf[0..544], "txt", &.{.{ .start = 541, .end = 544 }});
+
+    @memset(&buf, 'a');
+    buf[max_label_bytes - 1] = 'x';
+    try expectRanges(buf[0..max_label_bytes], "x", &.{.{ .start = max_label_bytes - 1, .end = max_label_bytes }});
+    try expectRanges(buf[0 .. max_label_bytes + 1], "x", &.{});
 }
