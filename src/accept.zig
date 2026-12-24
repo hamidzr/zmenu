@@ -190,6 +190,35 @@ test "a typo suggestion never takes Enter from typed text of several words" {
     try expectOutput(decide(arena.allocator(), &model, config.ipc_only, config.accept_custom_selection, query, .{}), "Fix logic page", "Fix logic page");
 }
 
+test "Korean and Japanese labels match in either form and print their own bytes" {
+    const allocator = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const korean = "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}.txt";
+    const japanese = "\u{30AB}\u{3099}\u{30A4}\u{30C8}\u{3099}.pdf";
+    const labels = [_][:0]const u8{ korean, japanese, "문서", "デスク" };
+    const items = try allocator.alloc(menu.MenuItem, labels.len);
+    for (items, labels, 0..) |*item, label, i| item.* = .{ .label = label, .index = i, .icon = null };
+    var model = try menu.Model.init(allocator, items, false);
+    defer model.deinit(allocator);
+
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ "한글", korean },
+        .{ "ガイド", japanese },
+        .{ "\u{1106}\u{116E}\u{11AB}\u{1109}\u{1165}", "문서" },
+        .{ "\u{30C6}\u{3099}ス", "デスク" },
+    };
+    const config = appconfig.defaults();
+    for (cases) |case| {
+        model.applyFilter(case[0], config.searchOptions());
+        try std.testing.expectEqual(@as(usize, 1), model.rows.items.len);
+        try expectOutput(decide(arena.allocator(), &model, false, true, case[0], .{}), case[1], case[1]);
+    }
+    // the voicing mark counts: this is another word
+    model.applyFilter("カイト", config.searchOptions());
+    try std.testing.expectEqual(@as(usize, 0), model.rows.items.len);
+}
+
 test "splice adds fields, escapes values and lets the injected value win" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

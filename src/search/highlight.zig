@@ -298,3 +298,16 @@ test "invalid utf-8 gets no ranges" {
     var out: [4]Range = undefined;
     try std.testing.expectEqual(@as(usize, 0), matchRanges("caf\xe9 notes", "caf", .fuzzy, &out).len);
 }
+
+test "a match in a decomposed Korean or Japanese label covers whole letters" {
+    // "x " + 3 letter parts + 3 letter parts (3 bytes each) + ".txt"
+    const korean = "x \u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}.txt";
+    try expectRanges(korean, "한글", &.{.{ .start = 2, .end = 20 }});
+    try expectRanges(korean, "글", &.{.{ .start = 11, .end = 20 }});
+    try expectRanges(korean, "txt", &.{.{ .start = 21, .end = 24 }});
+    // base + mark, letter, base + mark
+    const japanese = "\u{30AB}\u{3099}\u{30A4}\u{30C8}\u{3099}.pdf";
+    try expectRanges(japanese, "ガ", &.{.{ .start = 0, .end = 6 }});
+    try expectRanges(japanese, "ド", &.{.{ .start = 9, .end = 15 }});
+    try expectRanges("ガイド", "\u{30C8}\u{3099}", &.{.{ .start = 6, .end = 9 }});
+}

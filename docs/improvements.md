@@ -58,8 +58,9 @@ Below the cutline:
 12. **Malformed unquoted colors (`text_color: #abc`) are ignored silently**,
     while the flag reports an error. Recommended: report them; it would stop
     configs that load today.
-13. **Not folded**: decomposed Japanese and Korean, capitals of other scripts
-    such as Armenian.
+13. **Not folded**: capitals of other scripts such as Armenian; decomposed
+    letters outside Latin, Greek, Cyrillic, Korean and Japanese, such as Arabic
+    with a separate hamza.
 
 ## 2026-12-16: Ember improve round 3 (Linux host, plain-Zig modules)
 

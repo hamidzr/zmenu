@@ -2,7 +2,8 @@
 //! ASCII base letters (case kept, the matchers handle ASCII case), so "cafe"
 //! finds "Café". Greek and Cyrillic letters map to unaccented lowercase ones,
 //! and combining marks are dropped, so decomposed text (macOS file names)
-//! matches like composed text. Everything else passes through untouched. Labels
+//! matches like composed text. Decomposed Korean and Japanese letters are
+//! composed instead, as their parts tell words apart. Everything else passes through untouched. Labels
 //! are folded once when items are set; the display text is never changed.
 
 const std = @import("std");
@@ -120,17 +121,91 @@ fn isCombiningMark(cp: u21) bool {
     return cp >= 0x300 and cp <= 0x36F;
 }
 
-const Fold = struct { text: []const u8, consumed: usize };
+const Fold = struct {
+    buf: [3]u8 = undefined,
+    len: u8 = 0,
+    consumed: usize,
 
-/// whether a code point starting with this byte can fold: U+00C0..U+053F, U+1000..U+1FFF
+    fn of(text: []const u8, consumed: usize) Fold {
+        var f: Fold = .{ .len = @intCast(text.len), .consumed = consumed };
+        @memcpy(f.buf[0..text.len], text);
+        return f;
+    }
+
+    fn ofCodepoint(cp: u21, consumed: usize) Fold {
+        var f: Fold = .{ .len = 3, .consumed = consumed };
+        std.debug.assert((std.unicode.utf8Encode(cp, &f.buf) catch unreachable) == 3);
+        return f;
+    }
+
+    fn slice(self: *const Fold) []const u8 {
+        return self.buf[0..self.len];
+    }
+};
+
+/// whether a code point starting with this byte can fold: U+00C0..U+053F,
+/// U+1000..U+1FFF, U+3000..U+3FFF
 fn isFoldLead(c: u8) bool {
-    return (c >= 0xC3 and c <= 0xD4) or c == 0xE1;
+    return (c >= 0xC3 and c <= 0xD4) or c == 0xE1 or c == 0xE3;
+}
+
+/// the three-byte code point at s[i], null for anything else
+fn threeByteAt(s: []const u8, i: usize) ?u21 {
+    if (i + 3 > s.len or s[i] & 0xF0 != 0xE0 or s[i + 1] & 0xC0 != 0x80 or s[i + 2] & 0xC0 != 0x80) return null;
+    return (@as(u21, s[i] & 0x0F) << 12) | (@as(u21, s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F);
+}
+
+/// the syllable of a leading consonant, a vowel and an optional final consonant
+/// (Unicode's Hangul composition)
+fn composeHangul(s: []const u8, i: usize, lead: u21) ?Fold {
+    if (lead < 0x1100 or lead > 0x1112) return null;
+    const vowel = threeByteAt(s, i + 3) orelse return null;
+    if (vowel < 0x1161 or vowel > 0x1175) return null;
+    const syllable = 0xAC00 + ((lead - 0x1100) * 21 + (vowel - 0x1161)) * 28;
+    const tail = threeByteAt(s, i + 6) orelse 0;
+    if (tail < 0x11A8 or tail > 0x11C2) return .ofCodepoint(syllable, 6);
+    return .ofCodepoint(syllable + (tail - 0x11A7), 9);
+}
+
+/// a kana followed by a separate voicing mark
+fn composeKana(s: []const u8, i: usize) ?Fold {
+    // U+3099 and U+309A, checked first as almost no text has them
+    if (i + 6 > s.len or s[i + 3] != 0xE3 or s[i + 4] != 0x82) return null;
+    const semi_voiced = switch (s[i + 5]) {
+        0x99 => false,
+        0x9A => true,
+        else => return null,
+    };
+    const kana = threeByteAt(s, i) orelse return null;
+    const composed = composedKana(kana, semi_voiced) orelse return null;
+    return .ofCodepoint(composed, 6);
+}
+
+fn composedKana(kana: u21, semi_voiced: bool) ?u21 {
+    // the four voiced katakana at the end of the block have no hiragana twin
+    if (!semi_voiced and kana >= 0x30EF and kana <= 0x30F2) return kana + 8;
+    // katakana sit 0x60 above the same hiragana
+    const offset: u21 = if (kana >= 0x30A1) 0x60 else 0;
+    const hiragana = kana - offset;
+    if (semi_voiced) return switch (hiragana) {
+        0x306F, 0x3072, 0x3075, 0x3078, 0x307B => kana + 2,
+        else => null,
+    };
+    return switch (hiragana) {
+        0x3046 => 0x3094 + offset,
+        0x304B, 0x304D, 0x304F, 0x3051, 0x3053, 0x3055, 0x3057, 0x3059, 0x305B, 0x305D, 0x305F, 0x3061 => kana + 1,
+        0x3064, 0x3066, 0x3068 => kana + 1,
+        0x306F, 0x3072, 0x3075, 0x3078, 0x307B => kana + 1,
+        0x309D => kana + 1,
+        else => null,
+    };
 }
 
 /// replacement for the sequence at s[i] (empty for a dropped mark), null when
 /// it is left as is; never longer than the sequence
 fn foldAt(s: []const u8, i: usize) ?Fold {
     if (!isFoldLead(s[i])) return null;
+    if (s[i] == 0xE3) return composeKana(s, i);
     const consumed: usize = if (s[i] == 0xE1) 3 else 2;
     if (i + consumed > s.len) return null;
     var cp: u21 = s[i] & @as(u8, if (consumed == 3) 0x0F else 0x1F);
@@ -138,10 +213,11 @@ fn foldAt(s: []const u8, i: usize) ?Fold {
         if (next & 0xC0 != 0x80) return null;
         cp = (cp << 6) | (next & 0x3F);
     }
-    if (isCombiningMark(cp)) return .{ .text = "", .consumed = consumed };
+    if (isCombiningMark(cp)) return .of("", consumed);
+    if (consumed == 3 and cp < 0x1E00) return composeHangul(s, i, cp);
     const text = foldedText(cp);
     if (text.len == 0) return null;
-    return .{ .text = text, .consumed = consumed };
+    return .of(text, consumed);
 }
 
 fn changes(s: []const u8) bool {
@@ -156,7 +232,7 @@ fn foldedLen(s: []const u8) usize {
     var i: usize = 0;
     while (i < s.len) {
         if (foldAt(s, i)) |f| {
-            len += f.text.len;
+            len += f.len;
             i += f.consumed;
         } else {
             len += 1;
@@ -171,8 +247,8 @@ fn foldInto(out: []u8, s: []const u8) []u8 {
     var i: usize = 0;
     while (i < s.len) {
         if (foldAt(s, i)) |f| {
-            @memcpy(out[n..][0..f.text.len], f.text);
-            n += f.text.len;
+            @memcpy(out[n..][0..f.len], f.slice());
+            n += f.len;
             i += f.consumed;
         } else {
             out[n] = s[i];
@@ -206,7 +282,9 @@ pub fn foldWithMap(text_buf: []u8, starts: []u32, ends: []u32, s: []const u8) ?[
     var n: usize = 0;
     var i: usize = 0;
     while (i < s.len) {
-        const text: []const u8, const consumed: usize = if (foldAt(s, i)) |f| .{ f.text, f.consumed } else .{ s[i..][0..1], 1 };
+        const folded = foldAt(s, i);
+        const text: []const u8 = if (folded) |*f| f.slice() else s[i..][0..1];
+        const consumed: usize = if (folded) |f| f.consumed else 1;
         if (n + text.len > text_buf.len or n + text.len > starts.len or n + text.len > ends.len) return null;
         for (text, 0..) |byte, offset| {
             text_buf[n + offset] = byte;
@@ -312,4 +390,21 @@ test "foldAlloc returns the input when nothing folds" {
 test "foldBuf falls back when the buffer is too small" {
     var buf: [2]u8 = undefined;
     try std.testing.expectEqualStrings("Café", foldBuf(&buf, "Café"));
+}
+
+test "decomposed Korean and Japanese fold to the composed letters" {
+    var buf: [64]u8 = undefined;
+    const cases = [_]struct { []const u8, []const u8 }{
+        // with and without a final consonant, first and last syllable of the block
+        .{ "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}.txt", "한글.txt" },
+        .{ "\u{1109}\u{1161}\u{1100}\u{116A}", "사과" },
+        .{ "\u{1100}\u{1161}\u{1112}\u{1175}\u{11C2}", "가힣" },
+        .{ "\u{30AB}\u{3099}\u{30A4}\u{30C8}\u{3099}.pdf", "ガイド.pdf" },
+        .{ "\u{306F}\u{309A}\u{3072}\u{3099}\u{3046}\u{3099}", "ぱびゔ" },
+        .{ "\u{30DB}\u{309A}\u{30EF}\u{3099}\u{30F2}\u{3099}\u{30FD}\u{3099}", "ポヷヺヾ" },
+    };
+    for (cases) |case| try std.testing.expectEqualStrings(case[1], foldBuf(&buf, case[0]));
+    // composed text, lone letter parts and marks that fit no letter stay as they are
+    const same = [_][]const u8{ "한글", "ガイド", "カイト", "\u{1112}", "\u{1161}\u{11AB}", "\u{1112}x", "\u{3099}", "\u{30A2}\u{3099}", "\u{30AB}\u{309A}", "\u{30AB}\xE3\x82", "\u{1112}\xE1\x85" };
+    for (same) |s| try std.testing.expectEqualStrings(s, foldBuf(&buf, s));
 }
