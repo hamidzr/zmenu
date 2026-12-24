@@ -212,8 +212,12 @@ fn finite(value: Value) ParseError!Value {
     return value;
 }
 
-/// significant digits shown
+/// significant digits shown, enough to hide float noise in fractions
 const sig_digits = 12;
+/// from here to the end of plain notation the whole part alone needs more digits
+/// than that, and an f64 holds it exactly
+const whole_min = 1e12;
+const whole_max = 1e15;
 /// plain notation covers 1e-6 <= |x| < 1e15
 const plain_min_exp = -6;
 const plain_max_exp = 14;
@@ -222,10 +226,16 @@ const plain_max_exp = 14;
 pub const format_buf_len = 48;
 
 /// `value` with up to 12 significant digits and no trailing zeros: plain
-/// notation for 1e-6 <= |x| < 1e15, else "1.5e20" / "1e-7". The result lives in
-/// `buf` (at least `format_buf_len` bytes).
+/// notation for 1e-6 <= |x| < 1e15, else "1.5e20" / "1e-7". From 1e12 to 1e15 it
+/// is the nearest whole number with every digit. The result lives in `buf` (at
+/// least `format_buf_len` bytes).
 pub fn format(buf: []u8, value: f64) []const u8 {
     if (value == 0 or !std.math.isFinite(value)) return "0";
+
+    const whole = @round(value);
+    if (@abs(whole) >= whole_min and @abs(whole) < whole_max) {
+        return std.fmt.bufPrint(buf, "{d}", .{@as(i64, @intFromFloat(whole))}) catch "0";
+    }
 
     // d.ddddddddddde<exp> with 12 digits, correctly rounded
     var sci_buf: [32]u8 = undefined;
@@ -450,7 +460,7 @@ test "very deep nesting and overlong queries are rejected, not crashed" {
     try expectRejected(&long);
 }
 
-test "format drops trailing zeros and caps at 12 significant digits" {
+test "format drops trailing zeros and caps fractions at 12 significant digits" {
     try expectFormat(84, "84");
     try expectFormat(-84, "-84");
     try expectFormat(0, "0");
@@ -461,7 +471,7 @@ test "format drops trailing zeros and caps at 12 significant digits" {
     try expectFormat(1.0 / 3.0, "0.333333333333");
     try expectFormat(2.0 / 3.0, "0.666666666667");
     try expectFormat(100.0 / 3.0, "33.3333333333");
-    try expectFormat(1234567890123.456, "1234567890120");
+    try expectFormat(1234567890123.456, "1234567890123");
     try expectFormat(123456789012.3456, "123456789012");
     try expectFormat(3.14159265358979, "3.14159265359");
     try expectFormat(1000000, "1000000");
@@ -472,7 +482,7 @@ test "format uses plain notation between 1e-6 and 1e15" {
     try expectFormat(1.5e-6, "0.0000015");
     try expectFormat(123456.789e-9, "0.000123456789");
     try expectFormat(999999999999000.0, "999999999999000");
-    try expectFormat(999999999999999.0, "1e15");
+    try expectFormat(999999999999999.0, "999999999999999");
     try expectFormat(100000000000000.0, "100000000000000");
     try expectFormat(-1e-6, "-0.000001");
 }
@@ -521,4 +531,24 @@ test "sums that cancel out are zero, not float noise" {
         .{ "2^64%10+0.5", 6.5 },
     };
     for (integers) |case| try std.testing.expectEqual(case[1], evaluate(case[0]).?);
+}
+
+test "whole numbers under 1e15 keep every digit" {
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ "1234567*1234567", "1524155677489" },
+        .{ "-1234567*1234567", "-1524155677489" },
+        .{ "1766400000123+1", "1766400000124" },
+        .{ "2^40+1", "1099511627777" },
+        .{ "1000000000000.25+1", "1000000000001" },
+        .{ "999999999999.5+0", "1000000000000" },
+        .{ "10^15-1", "999999999999999" },
+        .{ "10^15", "1e15" },
+        // float noise in fractions stays hidden
+        .{ "0.1+0.2", "0.3" },
+        .{ "0.1*3", "0.3" },
+        .{ "1.1*1.1", "1.21" },
+        .{ "123456789.1+0.2", "123456789.3" },
+    };
+    var buf: [format_buf_len]u8 = undefined;
+    for (cases) |case| try std.testing.expectEqualStrings(case[1], format(&buf, evaluate(case[0]).?));
 }

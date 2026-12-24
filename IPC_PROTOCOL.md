@@ -75,7 +75,7 @@ Template items never take part in fuzzy matching and are not counted in the "n /
 - `"calc": true`: shown pinned at the very top when the whole query is an arithmetic expression with at least one binary operator (or parentheses around an operation) that evaluates to a finite number. `{q}` is the query and `{result}` the formatted result.
   - Grammar: numbers (digits, optional `.`, optional `_` digit separators), `+ - * / %` (modulo), `^` (power, right-associative, so `-2^2` is `-4`), unary minus and plus, parentheses, whitespace. Queries over 256 bytes are not evaluated.
   - Division by zero, NaN and infinity: not shown.
-  - Result format: up to 12 significant digits, no trailing zeros, plain notation for `1e-6 <= |x| < 1e15`, otherwise exponent form such as `1.5e20`.
+  - Result format: up to 12 significant digits, no trailing zeros, plain notation for `1e-6 <= |x| < 1e15`, otherwise exponent form such as `1.5e20`. For `1e12 <= |x| < 1e15` it is the nearest whole number with every digit.
 
 Row order: calc rows, active prefix rows, regular matches, then fallbacks when there is no regular match and no calc row (a shown calc result is the answer, so fallbacks hide). "No results" shows only when there are no rows at all.
 
