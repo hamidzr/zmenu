@@ -639,7 +639,7 @@ test "a character matches only as a whole in every method" {
         .{ .query = "\u{1F1FA}\u{1F1F8}", .labels = &.{ "\u{1F1FA}\u{1F1E6} \u{1F1F7}\u{1F1F8}", "x \u{1F1FA}\u{1F1F8}" }, .expected = &.{1} },
         .{ .query = "\u{1F44D}\u{1F3FD}", .labels = &.{ "\u{1F44D} \u{1F44B}\u{1F3FD}", "x \u{1F44D}\u{1F3FD}" }, .expected = &.{1} },
         .{ .query = "\u{1F468}\u{200D}\u{1F467}", .labels = &.{ "\u{1F468}\u{200D}\u{1F4BB} \u{1F467}", "x \u{1F468}\u{200D}\u{1F467}" }, .expected = &.{1} },
-        .{ .query = "1\u{FE0F}\u{20E3}", .labels = &.{ "1 2\u{FE0F}\u{20E3}", "x 1\u{FE0F}\u{20E3}" }, .expected = &.{1} },
+        .{ .query = "1\u{FE0F}\u{20E3}", .labels = &.{ "1\u{FE0F} 2\u{FE0F}\u{20E3}", "x 1\u{FE0F}\u{20E3}" }, .expected = &.{1} },
     };
     for ([_]SearchMethod{ .direct, .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
         for (cases) |case| {
@@ -661,6 +661,9 @@ test "whole characters still match loosely, in order and with gaps" {
         .{ "pa\u{1F389}y", "pa \u{1F38E} \u{1F389} x y" },
         .{ "\u{1F600}y", "\xF0\x9F \u{1F600} x\xFFy" },
     };
+    // the default method wants the second character next to the first or at a word
+    // start, and a lookalike there does not count
+    try expectOrderWith(&.{"a \u{1F600} x\u{1F60E}"}, "a\u{1F60E}", .{}, &.{});
     for ([_]SearchMethod{ .fuzzy, .fuzzy1, .fuzzy3, .default }) |method| {
         for (cases) |case| {
             errdefer std.debug.print("{t}: {s}\n", .{ method, case[0] });

@@ -125,8 +125,6 @@ fn acronymScore(token: []const u8, label: []const u8) ?i32 {
 /// acronym score; when `positions` is given it receives the label index of each
 /// token char (it must hold token.len entries)
 fn acronymMatch(token: []const u8, label: []const u8, positions: ?[]usize) ?i32 {
-    // the rest of a character is never a word start of its own
-    for (1..token.len) |i| if (util.continuesChar(token, i)) return null;
     var ti: usize = 0;
     var starts_label = false;
     for (label, 0..) |c, j| {
