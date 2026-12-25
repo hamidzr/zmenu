@@ -570,6 +570,9 @@ pub fn run(cli_config: appconfig.Config) !void {
     if (config.auto_accept) activateApp(app);
     window.msgSend(void, "setAcceptsMouseMovedEvents:", .{true});
     window.msgSend(void, "makeKeyAndOrderFront:", .{@as(objc.c.id, null)});
+    // macos refuses activation while a password prompt holds secure input, and then the call
+    // above leaves the window behind the active app; keep it visible and clickable
+    window.msgSend(void, "orderFrontRegardless", .{});
     if (config.render_bench) {
         io_compat.stderrPrint("render-bench launch_ms={d:.3}\n", .{time_compat.sinceProcessStartMs()}) catch {};
     }
