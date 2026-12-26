@@ -34,7 +34,7 @@ git branch --format='%(refname:short)' | zmenu | xargs git switch  # branch swit
 open -a "$(ls /Applications | sed 's/\.app$//' | zmenu)"          # app launcher
 ```
 
-Exit codes tell a script what happened: 0 when an item was accepted, 2 when the user pressed Esc or clicked away, 1 on errors such as empty stdin. Bind any of these to a hotkey (skhd, Hammerspoon, Raycast script, BetterTouchTool) for a keyboard launcher.
+Exit codes tell a script what happened: 0 when an item was accepted, 2 when the user pressed Esc or clicked away, 1 on errors such as empty stdin. Bind any of these to a hotkey (skhd, Hammerspoon, Raycast script, BetterTouchTool) for a keyboard launcher. More ready-made scripts are in [examples](examples).
 
 ## What it does
 - Reads menu items from stdin (one per line). If stdin is empty, it exits with a non-zero code.
