@@ -26,11 +26,11 @@ zmenu is at r/macapps more than two weeks after Combo Switcher's launches there 
 
 ## Settle these first
 
-1. **Example scripts.** Six are in [examples](../../examples/README.md) on this branch. The posts work without them. Once they are on `main`, you can link <https://github.com/hamidzr/zmenu/tree/main/examples> in 1, 8 and 9.
-2. **Notarization.** zmenu isn't notarized, and the product page doesn't say so. The drafts do. Homebrew doesn't quarantine formula downloads, so macOS shows no warning. A line on the page would be fairer.
+1. **Example scripts.** Done: six are on `main`. You can link <https://github.com/hamidzr/zmenu/tree/main/examples> in 1, 8 and 9.
+2. **Notarization.** Done: the product page now says zmenu isn't notarized. A Homebrew install of 0.1.1 ran without a macOS warning (macOS 27, Apple silicon).
 3. **The AI line.** Drafts that need it say AI tools helped. The text part is true. Correct the code part if it's wrong.
 4. **Combo Switcher users** already have zmenu, and Homebrew won't install both.
-5. **Live updates on the product page.** The FAQ says to start zmenu with `--menu-id` and then use `zmenuctl`. In 0.1.1 that fails: it also needs `--follow-stdin` or `--ipc-only`. Fix the page before people arrive.
+5. **Live updates on the product page.** Done: the FAQ now names `--follow-stdin` and `--ipc-only`.
 
 ## Facts every draft uses
 
