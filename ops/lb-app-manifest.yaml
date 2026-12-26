@@ -38,6 +38,8 @@ spec:
 
       Pick a line and press Enter, and zmenu prints it in the terminal. Homebrew installs prebuilt binaries, so you need no Zig or Xcode tools.
 
+      zmenu is not notarized by Apple, but a Homebrew install starts without a macOS security warning, so there is nothing to approve on first run.
+
       Installed Combo Switcher with Homebrew? You already have zmenu: its formula includes it, and Homebrew won't install both because each one ships a `zmenu` binary.
 
       To build from a checkout instead, install Zig 0.17 and just, clone the repository and run `just install`, which puts `zmenu` and `zmenuctl` in `~/.local/bin`.
@@ -82,7 +84,7 @@ spec:
 
       ### Can I update the list while the menu is open?
 
-      Yes. Start `zmenu` with a `--menu-id`, then use `zmenuctl --menu-id <id> set`, `append` or `prepend` to change the items over a local Unix socket. You can also pass `--follow-stdin` to keep reading new lines from stdin, or `--ipc-only` to print the whole JSON item, including its id, when the user picks it.
+      Yes, if you start `zmenu` with `--follow-stdin` or `--ipc-only`. Without one of them, `zmenuctl` can't reach the menu. Add a `--menu-id`, then run `zmenuctl --menu-id <id> set`, `append` or `prepend` to change the items over a local Unix socket. `--follow-stdin` also keeps reading new lines from stdin. `--ipc-only` ignores stdin and prints the whole JSON item, including its id, when the user picks it. This works in the window, not in terminal mode.
 
       ### Where does zmenu look for its config file, and does my old GMenu config still work?
 

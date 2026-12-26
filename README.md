@@ -16,6 +16,8 @@ brew install latentbyte/tap/zmenu
 
 Installed [Combo Switcher](https://latentbyte.com/products/combo-switcher?utm_source=zmenu&utm_medium=github&utm_campaign=crosslink) with Homebrew? Its formula already includes zmenu, so skip this step. Homebrew won't install both, because each one ships a `zmenu` binary.
 
+zmenu is not notarized by Apple, but a Homebrew install starts without a macOS security warning, so there is nothing to approve on first run.
+
 From a checkout, with [Zig](https://ziglang.org/download/) 0.17 and [just](https://github.com/casey/just):
 
 ```bash
@@ -34,7 +36,7 @@ git branch --format='%(refname:short)' | zmenu | xargs git switch  # branch swit
 open -a "$(ls /Applications | sed 's/\.app$//' | zmenu)"          # app launcher
 ```
 
-Exit codes tell a script what happened: 0 when an item was accepted, 2 when the user pressed Esc or clicked away, 1 on errors such as empty stdin. Bind any of these to a hotkey (skhd, Hammerspoon, Raycast script, BetterTouchTool) for a keyboard launcher.
+Exit codes tell a script what happened: 0 when an item was accepted, 2 when the user pressed Esc or clicked away, 1 on errors such as empty stdin. Bind any of these to a hotkey (skhd, Hammerspoon, Raycast script, BetterTouchTool) for a keyboard launcher. More ready-made scripts are in [examples](examples).
 
 ## What it does
 - Reads menu items from stdin (one per line). If stdin is empty, it exits with a non-zero code.
@@ -119,9 +121,9 @@ Sizes are floating-point points.
 | `GMENU_SHARE_USAGE` | Anonymous usage counts, see [Usage counts](#usage-counts-opt-in) | `false` |
 
 ### IPC + dynamic items
-zmenu listens on a local Unix socket for dynamic item updates. Protocol v2 accepts an optional
+Started with `--follow-stdin` or `--ipc-only`, the zmenu window listens on a local Unix socket for dynamic item updates. Without one of these flags, or in `--terminal` mode, there is no socket and `zmenuctl` can't reach it. Protocol v2 accepts an optional
 absolute file or app bundle path in `icon`; `--show-icons` enables its workspace icon column.
-Use `zmenuctl` to send `set`, `append`, or `prepend` commands to a running instance:
+Use `zmenuctl` to send `set`, `append`, or `prepend` commands to a running instance, here one started with `zmenu --menu-id demo --ipc-only`:
 
 ```bash
 printf "alpha\nbravo\n" | zmenuctl --menu-id demo set --stdin

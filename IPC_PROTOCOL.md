@@ -1,6 +1,7 @@
 # zmenu IPC protocol (v3)
 
-zmenu listens on a local Unix domain socket and accepts framed JSON messages.
+Started with `--follow-stdin` or `--ipc-only`, the zmenu window listens on a local Unix
+domain socket and accepts framed JSON messages. Otherwise, and in `--terminal` mode, there is no socket.
 The API is intended for updating the in-memory item list while the GUI is
 running. Unknown fields are ignored for forward compatibility.
 
@@ -125,7 +126,7 @@ Messages larger than 1MB are ignored. Messages nested deeper than 64 levels (env
 
 ## Examples
 
-Using `zmenuctl`:
+Using `zmenuctl`, with a menu started by `zmenu --menu-id demo --ipc-only`:
 
 ```bash
 printf "alpha\nbravo\n" | zmenuctl --menu-id demo set --stdin
