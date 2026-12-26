@@ -13,10 +13,21 @@ pub const Diag = struct {
     line: usize = 0,
     /// flags this build does not know; reported as warnings, never errors
     unknown_flags: std.ArrayList([]const u8) = .empty,
+    /// bad settings that were worked around instead of stopping startup, one ready-to-print line each
+    warnings: std.ArrayList([]const u8) = .empty,
 
     pub fn set(self: *Diag, source: []const u8, value: ?[]const u8) void {
         self.source = source;
         self.value = value;
+    }
+
+    /// record the current source as a warning; `outcome` says what happens instead
+    pub fn warn(self: *Diag, allocator: std.mem.Allocator, err: anyerror, outcome: []const u8) !void {
+        const problem = try formatError(allocator, self, err);
+        defer allocator.free(problem);
+        const line = try std.fmt.allocPrint(allocator, "{s} ({s})", .{ problem, outcome });
+        errdefer allocator.free(line);
+        try self.warnings.append(allocator, line);
     }
 };
 
@@ -155,6 +166,18 @@ pub fn parseSize(value: []const u8) !f64 {
     const number = try parseNumber(value);
     if (number < 0 or number > max_size) return error.SizeOutOfRange;
     return number;
+}
+
+/// a size from a config file or env var: one outside 0..max_size is pulled to the
+/// nearest limit with a warning. These persist across upgrades and releases up to
+/// 0.1.1 accepted them, so they must not stop the menu. diag must name the source.
+pub fn parseSizeClamped(allocator: std.mem.Allocator, diag: *Diag, value: []const u8) !f64 {
+    return parseSize(value) catch |err| {
+        if (err != error.SizeOutOfRange) return err;
+        const low = try parseNumber(value) < 0;
+        try diag.warn(allocator, err, if (low) "using 0" else "using 100000");
+        return if (low) 0 else max_size;
+    };
 }
 
 test "sizes reject negative and huge values" {

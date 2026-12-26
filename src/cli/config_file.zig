@@ -86,14 +86,14 @@ fn applyConfigContents(allocator: std.mem.Allocator, config: *appconfig.Config, 
 
         const colon = std.mem.indexOfScalar(u8, trimmed, ':') orelse {
             // a known key with no colon is a typo (`title Menu`), not stray
-            // text: name the line instead of silently ignoring it. Lines
-            // starting with anything else stay forgiving for old files.
+            // text: skip it with a warning, since old files may hold one.
+            // Lines starting with anything else are skipped silently.
             const first_word_end = std.mem.indexOfAny(u8, trimmed, " \t") orelse trimmed.len;
             const first_word = trimmed[0..first_word_end];
             if (canonicalKeyIndex(first_word) != null) {
                 diag.line = line_no;
                 diag.set(first_word, trimmed);
-                return error.MissingColon;
+                try diag.warn(allocator, error.MissingColon, "line ignored");
             }
             continue;
         };
@@ -111,7 +111,7 @@ fn applyConfigContents(allocator: std.mem.Allocator, config: *appconfig.Config, 
             seen_keys[canonical_index] = key;
         }
 
-        try applyConfigKV(allocator, config, config_key_variants[canonical_index].canonical, value);
+        try applyConfigKV(allocator, config, diag, config_key_variants[canonical_index].canonical, value);
     }
 }
 
@@ -217,7 +217,7 @@ fn canonicalKeyIndex(key: []const u8) ?usize {
 }
 
 /// key is the canonical snake_case name
-fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: []const u8, value: []const u8) !void {
+fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *parse.Diag, key: []const u8, value: []const u8) !void {
     if (eqKey(key, "title")) {
         config.title = try allocator.dupeSentinel(u8, value, 0);
         return;
@@ -293,39 +293,39 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
         return;
     }
     if (eqKey(key, "min_width")) {
-        config.window_width = try parse.parseSize(value);
+        config.window_width = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "min_height")) {
-        config.window_height = try parse.parseSize(value);
+        config.window_height = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "max_width")) {
-        config.max_width = try parse.parseSize(value);
+        config.max_width = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "max_height")) {
-        config.max_height = try parse.parseSize(value);
+        config.max_height = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "row_height")) {
-        config.row_height = try parse.parseSize(value);
+        config.row_height = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "field_height")) {
-        config.field_height = try parse.parseSize(value);
+        config.field_height = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "padding")) {
-        config.padding = try parse.parseSize(value);
+        config.padding = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "numeric_column_width")) {
-        config.numeric_column_width = try parse.parseSize(value);
+        config.numeric_column_width = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "icon_column_width")) {
-        config.icon_column_width = try parse.parseSize(value);
+        config.icon_column_width = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "alternate_rows")) {
@@ -333,7 +333,7 @@ fn applyConfigKV(allocator: std.mem.Allocator, config: *appconfig.Config, key: [
         return;
     }
     if (eqKey(key, "corner_radius")) {
-        config.corner_radius = try parse.parseSize(value);
+        config.corner_radius = try parse.parseSizeClamped(allocator, diag, value);
         return;
     }
     if (eqKey(key, "vibrancy")) {
@@ -525,34 +525,47 @@ test "bad config values name the key, value and line" {
     try std.testing.expectEqual(@as(usize, 2), diag.line);
 }
 
-test "a known key without a colon is an error, stray lines are still ignored" {
+test "a known key without a colon is skipped with a warning, stray lines silently" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var config = appconfig.defaults();
-    var diag: parse.Diag = .{};
-    // a typo like `title Menu` used to be silently ignored
-    try std.testing.expectError(error.MissingColon, applyConfigContents(arena.allocator(), &config, &diag, "title: Menu\nrowHeight 40"));
-    try std.testing.expectEqualStrings("rowHeight", diag.source);
-    try std.testing.expectEqual(@as(usize, 2), diag.line);
-    try std.testing.expectError(error.MissingColon, applyConfigContents(arena.allocator(), &config, &diag, "menu_id"));
-    diag.file = "config.yaml";
-    const msg = try parse.formatError(arena.allocator(), &diag, error.MissingColon);
-    try std.testing.expectEqualStrings("config.yaml line 1: menu_id: expected 'key: value' (missing colon), got \"menu_id\"; see zmenu --help", msg);
-    diag.file = null;
-    // lines that do not start with a known key keep the old forgiving behavior
-    try applyConfigContents(arena.allocator(), &config, &diag, "just some stray text\nnotes go here");
+    var diag: parse.Diag = .{ .file = "config.yaml" };
+    try applyConfigContents(arena.allocator(), &config, &diag, "just some stray text\nrowHeight 40\nmenu_id\ntitle: Menu");
+    try std.testing.expectEqual(appconfig.defaults().row_height, config.row_height);
+    // the lines after it still apply
+    try std.testing.expectEqualStrings("Menu", config.title);
+    try std.testing.expectEqual(@as(usize, 2), diag.warnings.items.len);
+    try std.testing.expectEqualStrings("config.yaml line 2: rowHeight: expected 'key: value' (missing colon), got \"rowHeight 40\"; see zmenu --help (line ignored)", diag.warnings.items[0]);
+    try std.testing.expectEqualStrings("config.yaml line 3: menu_id: expected 'key: value' (missing colon), got \"menu_id\"; see zmenu --help (line ignored)", diag.warnings.items[1]);
 }
 
-test "negative and huge sizes in config name the key and line" {
+test "out of range sizes in config are clamped with a warning" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    var config = appconfig.defaults();
-    var diag: parse.Diag = .{};
-    try std.testing.expectError(error.SizeOutOfRange, applyConfigContents(arena.allocator(), &config, &diag, "title: x\npadding: -1e300"));
-    try std.testing.expectEqualStrings("padding", diag.source);
-    try std.testing.expectEqual(@as(usize, 2), diag.line);
-    try std.testing.expectError(error.SizeOutOfRange, applyConfigContents(arena.allocator(), &config, &diag, "maxHeight: 1e21"));
-    try std.testing.expectEqualStrings("maxHeight", diag.source);
+    const size_keys = [_]struct { []const u8, []const u8 }{
+        .{ "min_width", "window_width" },
+        .{ "min_height", "window_height" },
+        .{ "max_width", "max_width" },
+        .{ "max_height", "max_height" },
+        .{ "row_height", "row_height" },
+        .{ "field_height", "field_height" },
+        .{ "padding", "padding" },
+        .{ "numeric_column_width", "numeric_column_width" },
+        .{ "icon_column_width", "icon_column_width" },
+        .{ "corner_radius", "corner_radius" },
+    };
+    inline for (size_keys) |pair| {
+        var config = appconfig.defaults();
+        var diag: parse.Diag = .{ .file = "config.yaml" };
+        try applyConfigContents(arena.allocator(), &config, &diag, "title: x\n" ++ pair[0] ++ ": -1");
+        try std.testing.expectEqual(@as(f64, 0), @field(config, pair[1]));
+        try std.testing.expectEqualStrings("config.yaml line 2: " ++ pair[0] ++ ": expected a size from 0 to 100000, got \"-1\"; see zmenu --help (using 0)", diag.warnings.items[0]);
+        try applyConfigContents(arena.allocator(), &config, &diag, pair[0] ++ ": 1e21");
+        try std.testing.expectEqual(parse.max_size, @field(config, pair[1]));
+        try std.testing.expectEqual(@as(usize, 2), diag.warnings.items.len);
+        // text that is no number never worked and still names the line
+        try std.testing.expectError(error.InvalidCharacter, applyConfigContents(arena.allocator(), &config, &diag, pair[0] ++ ": wide"));
+    }
 }
 
 const test_env = @import("../test_env.zig");

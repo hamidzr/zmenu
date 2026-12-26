@@ -20,6 +20,7 @@ pub fn main(init: std.process.Init) !void {
         const msg = cli.formatUnknownFlag(allocator, flag) catch continue;
         io_compat.stderrPrint("zmenu: {s}\n", .{msg}) catch {};
     }
+    for (diag.warnings.items) |msg| io_compat.stderrPrint("zmenu: {s}\n", .{msg}) catch {};
 
     time_compat.enableStartupProfile(config.startup_profile);
     time_compat.startupStage("config_parsed");
