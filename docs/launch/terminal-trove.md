@@ -16,13 +16,13 @@ A dmenu-style menu for macOS: pipe in a list, pick one in a popup, get it back o
 Description (100 to 400):
 
 ```text
-zmenu reads lines from stdin, shows them in a searchable native window over any app, and prints your pick to stdout. Exit codes tell a script whether you picked something or cancelled. Add --terminal to use the menu inside the terminal instead. Free and MIT licensed, for macOS 13 or later.
+zmenu reads lines from stdin, shows them in a searchable native window over any app, and prints your pick to stdout. Exit codes tell a script whether you picked something or cancelled. Add --terminal to use the menu inside the terminal instead. Free and MIT licensed, for macOS 13 or later. Tested on macOS 27 with Apple silicon only.
 ```
 
 Standout features (60 to 400):
 
 ```text
-Fuzzy search with suggestions for typos. Items can be added or replaced while the menu is open, with the included zmenuctl. Each menu can remember its last search.
+Fuzzy search with suggestions for typos. In streaming mode, the included zmenuctl can add or replace items while the window is open. Each menu can remember its last search.
 ```
 
 What makes it different (50 to 500):

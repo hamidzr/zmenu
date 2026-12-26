@@ -50,7 +50,7 @@ Add zmenu to Productivity (EN/ZH/JA/KO/PT)
 Pull request text:
 
 ```text
-Adds zmenu, a native dmenu-style menu for shell scripts. I'm the developer. It's free and MIT licensed, installs through Homebrew on macOS 13 or later, and is not notarized by Apple. The translations are AI-assisted.
+Adds zmenu, a native dmenu-style menu for shell scripts. I'm the developer. It's free and MIT licensed, installs through Homebrew on macOS 13 or later (tested on macOS 27, Apple silicon), and is not notarized by Apple. The translations are AI-assisted.
 ```
 
 ## 2. open-source-mac-os-apps

@@ -35,8 +35,8 @@
 - Reads stdin, prints the pick to stdout. Exit 0 pick, 2 cancel, 1 error.
 - Fuzzy search ignores case and accents; prefixes and acronyms rank first (`vsc` finds Visual Studio Code); typos get suggestions.
 - `--terminal` runs in the terminal. Only the pick goes to stdout.
-- `zmenuctl` sets, appends or prepends items while a menu is open, over a local Unix socket.
-- `brew install latentbyte/tap/zmenu`. macOS 13 or later, Apple silicon and Intel. It conflicts with the Combo Switcher formula, which already includes zmenu.
+- `zmenuctl` sets, appends or prepends items while the window is open, over a local Unix socket. Start zmenu with `--follow-stdin` or `--ipc-only` for this. It does not work in `--terminal` mode.
+- `brew install latentbyte/tap/zmenu`. macOS 13 or later, Apple silicon and Intel; tested on macOS 27 with Apple silicon only. It conflicts with the Combo Switcher formula, which already includes zmenu.
 - Free, MIT. Not notarized by Apple.
 - Goes online for one thing only: optional usage counts, off by default. They came after 0.1.1, so today's release has none.
 - `-p` works as in dmenu. `-l` and `-fn` don't exist.

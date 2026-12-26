@@ -4,7 +4,7 @@
 set -eu
 
 name=$(tmux list-sessions -F '#{session_name}' |
-  zmenu --prompt "Session, or a new name" "$@")
+  zmenu --prompt "Session, or a new name" --no-levenshtein-fallback "$@")
 
 tmux has-session -t "=$name:" 2>/dev/null ||
   name=$(tmux new-session -d -P -F "#{session_name}" -s "$name")

@@ -30,6 +30,7 @@ zmenu is at r/macapps more than two weeks after Combo Switcher's launches there 
 2. **Notarization.** zmenu isn't notarized, and the product page doesn't say so. The drafts do. Homebrew doesn't quarantine formula downloads, so macOS shows no warning. A line on the page would be fairer.
 3. **The AI line.** Drafts that need it say AI tools helped. The text part is true. Correct the code part if it's wrong.
 4. **Combo Switcher users** already have zmenu, and Homebrew won't install both.
+5. **Live updates on the product page.** The FAQ says to start zmenu with `--menu-id` and then use `zmenuctl`. In 0.1.1 that fails: it also needs `--follow-stdin` or `--ipc-only`. Fix the page before people arrive.
 
 ## Facts every draft uses
 
@@ -40,7 +41,7 @@ zmenu is at r/macapps more than two weeks after Combo Switcher's launches there 
 
 ## The example scripts
 
-Each was run with the released 0.1.1 by typing a search and pressing Enter in `--terminal` mode. Git and tmux were real. Opening apps, connecting over SSH, copying and focusing a window were replaced by stand-ins, so nothing changed on your Mac. Also tested: cancelling, zmenu missing, and a new tmux name with a dot. Not tested: real hotkeys, and picking in the popup window itself.
+Each was run with the released 0.1.1 by typing a search and pressing Enter in `--terminal` mode. Git and tmux were real. Opening apps, connecting over SSH, copying and focusing a window were replaced by stand-ins, so nothing changed on your Mac. Also tested: cancelling, zmenu missing, tmux names with a dot or close to an existing one, a tag named like a branch, quoted SSH hosts, and accented or Chinese text without a locale set. Not tested: real hotkeys, and picking in the popup window itself.
 
 ## How to see what worked
 

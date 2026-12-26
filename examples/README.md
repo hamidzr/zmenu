@@ -4,7 +4,7 @@ Small scripts built on zmenu. Copy one, make it executable with `chmod +x`, and 
 
 | Script | What it does | Also needs |
 | --- | --- | --- |
-| [git-branch.sh](git-branch.sh) | Switch git branch, most recent first | git |
+| [git-branch.sh](git-branch.sh) | Switch git branch, newest commit first | git |
 | [open-app.sh](open-app.sh) | Open an installed app | |
 | [aerospace-window.sh](aerospace-window.sh) | Jump to a window on any workspace | [AeroSpace](https://github.com/nikitabobko/AeroSpace) |
 | [ssh-host.sh](ssh-host.sh) | Pick a host from `~/.ssh/config` and connect | |
@@ -12,6 +12,8 @@ Small scripts built on zmenu. Copy one, make it executable with `chmod +x`, and 
 | [snippet.sh](snippet.sh) | Copy a line from `~/.snippets` to the clipboard | |
 
 `git-branch.sh` and `tmux-session.sh` run in a terminal. The others also work from a hotkey tool.
+
+In `tmux-session.sh`, a new name that matches part of an existing one picks the existing session: with `api-main` open, `api` goes there. `ssh-host.sh` reads one config file and does not follow `Include` lines.
 
 Flags you add go to zmenu, so `git-branch.sh --terminal` shows the menu in the terminal instead of a window. If you cancel, the script stops with exit code 2 and changes nothing.
 

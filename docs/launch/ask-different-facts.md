@@ -15,6 +15,6 @@
 - Install: `brew install latentbyte/tap/zmenu`. Free, MIT, macOS 13 or later, Apple silicon and Intel.
 - Not notarized by Apple.
 - Exit code 0 is a pick, 2 is a cancel, 1 is an error such as empty input.
-- What it adds over plain picking: you can change the list while the menu is open (`zmenuctl`), and each menu can remember its last search (`--menu-id`).
+- What it adds over plain picking: if you start zmenu with `--follow-stdin` or `--ipc-only`, `zmenuctl` can change the list while the window is open (not in `--terminal` mode). Also, each menu can remember its last search (`--menu-id`).
 - `choose` already answers the question and is in Homebrew's main repository. Say so. [dmenu-mac](https://github.com/oNaiPs/dmenu-mac) reads lists from scripts too, and is notarized.
 - Source: <https://github.com/hamidzr/zmenu>

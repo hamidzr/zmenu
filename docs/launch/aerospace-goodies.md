@@ -19,7 +19,7 @@ This binding lists the windows of all workspaces and focuses the one you pick.
 [source,toml]
 ----
 [mode.main.binding]
-    alt-p = '''exec-and-forget row=$(aerospace list-windows --all --format '%{workspace}  %{app-name}  %{window-title}  #%{window-id}' | zmenu --prompt 'Go to window') && aerospace focus --window-id "${row##*#}"'''
+    alt-p = '''exec-and-forget row=$(aerospace list-windows --all --format '%{workspace}  %{app-name}  %{window-title}  #%{window-id}' | zmenu --prompt 'Go to window' --no-custom-selection) && aerospace focus --window-id "${row##*#}"'''
 ----
 ```
 

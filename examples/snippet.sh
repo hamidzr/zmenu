@@ -8,4 +8,5 @@ PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 line=$(zmenu --prompt "Copy snippet" --no-custom-selection "$@" \
   < "${SNIPPETS:-$HOME/.snippets}")
 
-printf '%s' "$line" | pbcopy
+# without a UTF-8 locale pbcopy garbles accents and emoji
+printf '%s' "$line" | LC_CTYPE=UTF-8 pbcopy

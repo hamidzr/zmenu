@@ -9,15 +9,15 @@
 ```text
 **zmenu** (I'm the developer)
 
-**Problem:** Mac shell scripts have no simple way to ask "which one?" in a window. On Linux, people use dmenu or rofi for that.
+**Problem:** Mac shell scripts have no simple way to ask "which one?" in a window, the way dmenu and rofi do on Linux.
 
 **What it does:** Pipe a list into zmenu, type a few letters, press Enter, and your pick goes back to the script. I use it for things like switching git branches or jumping to a window:
 
-git branch --format='%(refname:short)' | zmenu | xargs git switch
+    git branch --format='%(refname:short)' | zmenu | xargs git switch
 
 **Comparison:**
 
-- choose does the same basic job and is in Homebrew's main repository. zmenu also lets a script change the list while the menu is open, and can remember the last search for each menu.
+- choose does the same basic job and is in Homebrew's main repository. zmenu also has a streaming mode where a script can change the list while the window is open, and it can remember the last search for each menu.
 - dmenu-mac is a full app launcher with its own hotkey that can also read lists from scripts, and it is notarized. If you mostly want a launcher, use that one.
 
 **Pricing:** Free and open source (MIT). Tips are optional. https://latentbyte.com/products/zmenu
@@ -26,11 +26,11 @@ git branch --format='%(refname:short)' | zmenu | xargs git switch
 
 - It is NOT notarized by Apple.
 - It installs through Homebrew: brew install latentbyte/tap/zmenu
-- Needs macOS 13 or later, Apple silicon or Intel.
+- Needs macOS 13 or later, Apple silicon or Intel. I've only tested it on macOS 27 with Apple silicon.
 - It has no hotkey of its own. You bind your script in skhd, AeroSpace, Hammerspoon or similar.
 - It's for people who write scripts. There is no settings window.
 
 AI tools helped write the code and draft this entry.
 ```
 
-Change "I use it for" if you don't.
+Change "I use it for" and "I've only tested" if they aren't true for you.

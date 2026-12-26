@@ -22,9 +22,9 @@ https://latentbyte.com/products/zmenu
 Description:
 
 ```text
-zmenu is a native menu for macOS scripts, in the style of dmenu. Pipe in a list, search it in a popup window, and your pick is printed to stdout. It has fuzzy search with suggestions for typos, a terminal mode, and a small companion program that changes the list while the menu is open.
+zmenu is a native menu for macOS scripts, in the style of dmenu. Pipe in a list, search it in a popup window, and your pick is printed to stdout. It has fuzzy search with suggestions for typos, a terminal mode, and a streaming mode where a small companion program can change the list while the window is open.
 
-It is free and open source, written in Zig with AppKit. It installs through Homebrew on macOS 13 or later, for Apple silicon and Intel. It is not notarized by Apple. zmenu has no hotkey of its own: you bind your script in skhd, AeroSpace, Hammerspoon or another tool.
+It is free and open source, written in Zig with AppKit. It installs through Homebrew on macOS 13 or later, for Apple silicon and Intel, and has been tested on macOS 27 with Apple silicon only. It is not notarized by Apple. zmenu has no hotkey of its own: you bind your script in skhd, AeroSpace, Hammerspoon or another tool.
 ```
 
 - **License:** Free, open source (MIT)
