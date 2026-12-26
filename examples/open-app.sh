@@ -6,7 +6,7 @@ set -eu
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 app=$(find /Applications /System/Applications "$HOME/Applications" \
-  -maxdepth 2 -name '*.app' -prune 2>/dev/null |
+  -maxdepth 2 -name '*.app' ! -name '.*' -prune 2>/dev/null |
   sed 's|.*/||; s|\.app$||' | LC_ALL=C sort -fu |
   zmenu --prompt "Open app" --no-custom-selection "$@")
 

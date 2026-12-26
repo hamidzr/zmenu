@@ -11,9 +11,9 @@ Small scripts built on zmenu. Copy one, make it executable with `chmod +x`, and 
 | [tmux-session.sh](tmux-session.sh) | Switch tmux session, or type a new name to create one | tmux |
 | [snippet.sh](snippet.sh) | Copy a line from `~/.snippets` to the clipboard | |
 
-`git-branch.sh` and `tmux-session.sh` run in a terminal. The others also work from a hotkey tool.
+`git-branch.sh` runs in a terminal, inside a repository. `tmux-session.sh` runs inside tmux. The others also work from a hotkey tool.
 
-In `tmux-session.sh`, a new name that matches part of an existing one picks the existing session: with `api-main` open, `api` goes there. `ssh-host.sh` reads one config file and does not follow `Include` lines.
+In `tmux-session.sh`, a new name whose letters appear in order in an existing one picks the existing session: with `api-main` open, `api` or `am` goes there. `ssh-host.sh` reads one config file and does not follow `Include` lines.
 
 Flags you add go to zmenu, so `git-branch.sh --terminal` shows the menu in the terminal instead of a window. If you cancel, the script stops with exit code 2 and changes nothing.
 
