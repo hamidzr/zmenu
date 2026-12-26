@@ -116,7 +116,13 @@ pub fn applyEnv(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *
         config.show_icons = try parse.parseBool(value);
     }
     if (try envValue(allocator, diag, "GMENU_SHARE_USAGE")) |value| {
-        config.share_usage = try parse.parseBool(value);
+        // new since 0.1.1 like GMENU_LIMIT below; an unreadable value keeps the counts off
+        if (parse.parseBool(value)) |share| {
+            config.share_usage = share;
+        } else |err| {
+            config.share_usage = false;
+            try diag.warn(allocator, err, "usage counts off");
+        }
     }
     if (try envValue(allocator, diag, "GMENU_LIMIT")) |value| {
         // releases up to 0.1.1 did not read this one, so a bad value must not stop the menu
@@ -178,26 +184,52 @@ test "GMENU_LIMIT sets the search limit and bad values are ignored with a warnin
     try std.testing.expectEqualStrings("GMENU_LIMIT: expected a number, got \"wide\"; see zmenu --help (ignored)", diag.warnings.items[0]);
 }
 
+test "a bad GMENU_SHARE_USAGE keeps usage counts off with a warning" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const guard = try test_env.Guard.init(allocator, &.{ "GMENU_MENU_ID", "GMENU_SHARE_USAGE" });
+    defer guard.restore();
+    test_env.unset("GMENU_MENU_ID");
+    test_env.set("GMENU_SHARE_USAGE", "maybe");
+
+    var config = appconfig.defaults();
+    config.share_usage = true;
+    var diag: parse.Diag = .{};
+    try applyEnv(allocator, &config, &diag);
+    try std.testing.expect(!config.share_usage);
+    try std.testing.expectEqual(@as(usize, 1), diag.warnings.items.len);
+}
+
 test "negative and huge env sizes are clamped with a warning" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    const guard = try test_env.Guard.init(allocator, &.{ "GMENU_TITLE", "GMENU_MENU_ID", "GMENU_PADDING", "GMENU_MAX_HEIGHT" });
-    defer guard.restore();
-    test_env.set("GMENU_TITLE", "Menu");
-    test_env.unset("GMENU_MENU_ID");
-    test_env.unset("GMENU_MAX_HEIGHT");
-    test_env.set("GMENU_PADDING", "-1e300");
-
-    var config = appconfig.defaults();
-    var diag: parse.Diag = .{};
-    try applyEnv(allocator, &config, &diag);
-    try std.testing.expectEqual(@as(f64, 0), config.padding);
-    try std.testing.expectEqualStrings("GMENU_PADDING: expected a size from 0 to 100000, got \"-1e300\"; see zmenu --help (using 0)", diag.warnings.items[0]);
-
-    test_env.unset("GMENU_PADDING");
-    test_env.set("GMENU_MAX_HEIGHT", "1e21");
-    try applyEnv(allocator, &config, &diag);
-    try std.testing.expectEqual(parse.max_size, config.max_height);
-    try std.testing.expectEqual(@as(usize, 2), diag.warnings.items.len);
+    const sizes = [_]struct { [:0]const u8, []const u8 }{
+        .{ "GMENU_MIN_WIDTH", "window_width" },
+        .{ "GMENU_MIN_HEIGHT", "window_height" },
+        .{ "GMENU_MAX_WIDTH", "max_width" },
+        .{ "GMENU_MAX_HEIGHT", "max_height" },
+        .{ "GMENU_ROW_HEIGHT", "row_height" },
+        .{ "GMENU_FIELD_HEIGHT", "field_height" },
+        .{ "GMENU_PADDING", "padding" },
+        .{ "GMENU_NUMERIC_COLUMN_WIDTH", "numeric_column_width" },
+        .{ "GMENU_ICON_COLUMN_WIDTH", "icon_column_width" },
+        .{ "GMENU_CORNER_RADIUS", "corner_radius" },
+    };
+    inline for (sizes) |pair| {
+        const guard = try test_env.Guard.init(allocator, &.{ "GMENU_MENU_ID", pair[0] });
+        defer guard.restore();
+        test_env.unset("GMENU_MENU_ID");
+        var config = appconfig.defaults();
+        var diag: parse.Diag = .{};
+        test_env.set(pair[0], "-1e300");
+        try applyEnv(allocator, &config, &diag);
+        try std.testing.expectEqual(@as(f64, 0), @field(config, pair[1]));
+        try std.testing.expectEqualStrings(pair[0] ++ ": expected a size from 0 to 100000, got \"-1e300\"; see zmenu --help (using 0)", diag.warnings.items[0]);
+        test_env.set(pair[0], "1e21");
+        try applyEnv(allocator, &config, &diag);
+        try std.testing.expectEqual(parse.max_size, @field(config, pair[1]));
+        try std.testing.expectEqual(@as(usize, 2), diag.warnings.items.len);
+    }
 }

@@ -79,6 +79,25 @@ pub fn formatError(allocator: std.mem.Allocator, diag: *const Diag, err: anyerro
     return out.toOwnedSlice();
 }
 
+/// sides of the terminal/streaming conflict that were asked for on this command line
+pub const ModeFlags = struct { terminal: bool, streaming: bool };
+
+/// Two conflicting flags are an error. When a config file or env var is on one
+/// side, releases up to 0.1.1 started anyway, so keep starting with a warning:
+/// the flag wins, and terminal mode wins when neither side is a flag.
+pub fn resolveModes(allocator: std.mem.Allocator, config: *appconfig.Config, diag: *Diag, flags: ModeFlags) !void {
+    validateModes(config) catch |err| {
+        if (flags.terminal and flags.streaming) return err;
+        if (flags.streaming) {
+            config.terminal_mode = false;
+            return diag.warn(allocator, err, "ignoring terminal mode");
+        }
+        config.follow_stdin = false;
+        config.ipc_only = false;
+        try diag.warn(allocator, err, "using terminal mode");
+    };
+}
+
 /// terminal mode reads stdin once and exits; streaming modes need the GUI,
 /// so combining them is an error instead of silently ignoring one side
 pub fn validateModes(config: *const appconfig.Config) !void {
@@ -188,6 +207,33 @@ test "sizes reject negative and huge values" {
     try std.testing.expectEqual(@as(f64, -5), try parseNumber("-5"));
     try std.testing.expectEqualStrings("expected a size from 0 to 100000", describe(error.SizeOutOfRange).?);
     try std.testing.expectError(error.InvalidCharacter, parseSize("nan"));
+}
+
+test "a mode conflict stops startup only when both sides are flags" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const cases = [_]struct { flags: ModeFlags, terminal_wins: bool }{
+        .{ .flags = .{ .terminal = true, .streaming = false }, .terminal_wins = true },
+        .{ .flags = .{ .terminal = false, .streaming = false }, .terminal_wins = true },
+        .{ .flags = .{ .terminal = false, .streaming = true }, .terminal_wins = false },
+    };
+    for (cases) |case| {
+        var config = appconfig.defaults();
+        config.terminal_mode = true;
+        config.ipc_only = true;
+        config.follow_stdin = true;
+        var diag: Diag = .{};
+        try resolveModes(arena.allocator(), &config, &diag, case.flags);
+        try std.testing.expectEqual(case.terminal_wins, config.terminal_mode);
+        try std.testing.expectEqual(!case.terminal_wins, config.ipc_only);
+        try std.testing.expectEqual(!case.terminal_wins, config.follow_stdin);
+        try std.testing.expectEqual(@as(usize, 1), diag.warnings.items.len);
+    }
+    var config = appconfig.defaults();
+    config.terminal_mode = true;
+    config.ipc_only = true;
+    var diag: Diag = .{};
+    try std.testing.expectError(error.IncompatibleModes, resolveModes(arena.allocator(), &config, &diag, .{ .terminal = true, .streaming = true }));
 }
 
 test "terminal mode rejects the streaming modes, other combos pass" {

@@ -44,7 +44,10 @@ pub fn parse(allocator: std.mem.Allocator, proc_args: std.process.Args, diag: *D
     try args.applyArgs(allocator, argv, &config, diag);
     // not one flag's fault: clear the last arg's diag so the message stands alone
     diag.set("", null);
-    try parse_mod.validateModes(&config);
+    try parse_mod.resolveModes(allocator, &config, diag, .{
+        .terminal = args.hasFlag(argv, "--terminal"),
+        .streaming = args.hasFlag(argv, "--follow-stdin") or args.hasFlag(argv, "--ipc-only"),
+    });
 
     return config;
 }

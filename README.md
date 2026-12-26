@@ -68,12 +68,12 @@ Rounded corners (14pt) and a translucent adaptive (`popover`) vibrancy material 
 with `--no-vibrancy` or set `corner_radius`/`vibrancy` in the config file.
 Theme colors accept hex strings like `#RRGGBB` or `#RRGGBBAA`. Empty/`none`/`default` (the default for every color) uses dynamic system colors: the selection follows the accent color, text follows Light/Dark mode, and the window switches with the system appearance. Size tuning is available via `field_height`, `padding`, and the column width settings.
 `--auto-accept` fires immediately in classic mode, waits for stdin EOF in `--follow-stdin`, and stays disabled in `--ipc-only` because that stream never naturally closes. It never fires on a query restored from the cache until you edit it, nor on a typo suggestion: a lone guess waits for Enter.
-A bad setting stops startup with exit 1 and one stderr line naming its source, such as `zmenu: --padding: needs a value` or `zmenu: <path> line 3: alternateRows: expected true or false ..., got "maybe"`. Unknown flags (for example `--folow-stdin`) only print a `zmenu: ignoring unknown flag` warning, so callers can pass flags a given build does not know. Config files and `GMENU_*` variables written for older releases keep working too: a size outside 0 to 100000 is pulled to the nearest limit, and a known key without its colon or a bad `GMENU_LIMIT` is ignored, each with a warning line.
+A bad setting stops startup with exit 1 and one stderr line naming its source, such as `zmenu: --padding: needs a value` or `zmenu: <path> line 3: alternateRows: expected true or false ..., got "maybe"`. Unknown flags (for example `--folow-stdin`) only print a `zmenu: ignoring unknown flag` warning, so callers can pass flags a given build does not know. Config files and `GMENU_*` variables written for older releases keep working too: a size outside 0 to 100000 is pulled to the nearest limit, and a known key without its colon or a bad `GMENU_LIMIT` or `GMENU_SHARE_USAGE` is ignored, and terminal mode set alongside a streaming mode only stops startup when both are flags. Each prints a warning line.
 
 
 ### Environment variables
 Settings precedence is CLI flags > `GMENU_*` env > config file > defaults. Read in
-`src/cli/env.zig`; defaults come from `src/config.zig`. Invalid values abort startup with a message naming the variable, except sizes out of range and a bad `GMENU_LIMIT`, which only warn.
+`src/cli/env.zig`; defaults come from `src/config.zig`. Invalid values abort startup with a message naming the variable, except sizes out of range and a bad `GMENU_LIMIT` or `GMENU_SHARE_USAGE`, which only warn.
 Booleans accept `true/false`, `1/0`, `yes/no`, `on/off` (case-insensitive). Colors accept
 `#RRGGBB` or `#RRGGBBAA`; empty, `none`, or `default` clears the color to the system default.
 Sizes are floating-point points.
