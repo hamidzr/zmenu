@@ -33,10 +33,22 @@ Make sure `~/.local/bin` is on your `PATH`. Without `just`, run `zig build -Dopt
 ```bash
 printf "alpha\nbravo\ncharlie\n" | zmenu                         # prints the picked line
 git branch --format='%(refname:short)' | zmenu | xargs git switch  # branch switcher
-open -a "$(ls /Applications | sed 's/\.app$//' | zmenu)"          # app launcher
+app=$(ls /Applications | sed 's/\.app$//' | zmenu) && open -a "$app"  # app launcher
 ```
 
 Exit codes tell a script what happened: 0 when an item was accepted, 2 when the user pressed Esc or clicked away, 1 on errors such as empty stdin. Bind any of these to a hotkey (skhd, Hammerspoon, Raycast script, BetterTouchTool) for a keyboard launcher. More ready-made scripts are in [examples](examples).
+
+## Settings
+
+Flags cover one run (`zmenu --help` lists them and the keys). To keep a setting, put it in `~/.config/gmenu/config.yaml`, or in `~/.config/gmenu/<menu-id>/config.yaml` for menus started with `--menu-id <menu-id>`. The folder is named after gmenu, zmenu's predecessor. `zmenu --init-config` writes the file with every default. It will not overwrite an existing one. A few lines are enough:
+
+```yaml
+prompt: Go to
+search_method: fuzzy
+selection_color: "#3b82f6"
+```
+
+Input piped in without `--follow-stdin` can be up to 16 MiB; larger input stops with `zmenu: stdin is larger than 16 MiB`.
 
 ## What it does
 - Reads menu items from stdin (one per line). If stdin is empty, it exits with a non-zero code.
