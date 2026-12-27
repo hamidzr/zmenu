@@ -460,8 +460,11 @@ fn render(tty: *std.Io.File, prompt: [:0]const u8, ui: *Session) !void {
     const numeric_enabled = ui.numericEnabled();
     const selected = ui.model.selectedRow();
     const count = ui.model.rowCount();
-    // header and rules take four lines; the rest shows the rows around the selection
-    const visible = @max(1, ttyRows(tty.handle) -| 4);
+    // the header, two rules and the line after them; the rest shows the rows
+    // around the selection
+    const size = ttySize(tty.handle);
+    const header = headerLines(prompt, ui.query.items, size.cols);
+    const visible = @max(1, size.rows -| (header + 3));
     ui.page_size = @min(visible, 1000);
     const first = windowStart(selected, count, visible);
     for (first..@min(count, first + visible)) |row| {
@@ -480,11 +483,43 @@ fn render(tty: *std.Io.File, prompt: [:0]const u8, ui: *Session) !void {
     try io_compat.filePrint(tty, "--------------------------------\r\n", .{});
 }
 
-/// terminal height in lines, unbounded when the tty does not say
-fn ttyRows(fd: std.posix.fd_t) usize {
+const TtySize = struct { rows: usize, cols: usize };
+
+/// terminal size, unbounded where the tty does not say
+fn ttySize(fd: std.posix.fd_t) TtySize {
+    const unbounded = std.math.maxInt(usize);
     var ws: std.posix.winsize = undefined;
-    if (std.c.ioctl(fd, @intCast(std.c.T.IOCGWINSZ), &ws) != 0 or ws.row == 0) return std.math.maxInt(usize);
-    return ws.row;
+    if (std.c.ioctl(fd, @intCast(std.c.T.IOCGWINSZ), &ws) != 0) return .{ .rows = unbounded, .cols = unbounded };
+    return .{
+        .rows = if (ws.row == 0) unbounded else ws.row,
+        .cols = if (ws.col == 0) unbounded else ws.col,
+    };
+}
+
+/// screen lines of the "prompt: query" header, which wraps so that typing stays
+/// visible. Code points from U+1100 up count as two cells: too many only costs a row.
+fn headerLines(prompt: []const u8, query: []const u8, cols: usize) usize {
+    var cells: usize = 2; // ": "
+    for ([_][]const u8{ prompt, query }) |text| {
+        var i: usize = 0;
+        while (i < text.len) {
+            // an invalid byte prints as one '?'
+            const len = std.unicode.utf8ByteSequenceLength(text[i]) catch 1;
+            const sequence = text[i..@min(text.len, i + len)];
+            const cp: u21 = if (sequence.len == len) std.unicode.utf8Decode(sequence) catch '?' else '?';
+            cells += if (cp >= 0x1100) 2 else 1;
+            i += sequence.len;
+        }
+    }
+    return std.math.divCeil(usize, cells, cols) catch 1;
+}
+
+test headerLines {
+    try std.testing.expectEqual(@as(usize, 1), headerLines("Search", "", 40));
+    try std.testing.expectEqual(@as(usize, 1), headerLines("Search", &@as([32]u8, @splat('a')), 40));
+    try std.testing.expectEqual(@as(usize, 2), headerLines("Search", &@as([33]u8, @splat('a')), 40));
+    try std.testing.expectEqual(@as(usize, 2), headerLines("Search", "\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}\u{65E5}", 40));
+    try std.testing.expectEqual(@as(usize, 1), headerLines("Search", &@as([99]u8, @splat('a')), std.math.maxInt(usize)));
 }
 
 /// first row drawn when `visible` rows fit: the top, or scrolled so the selection is the last drawn

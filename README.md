@@ -40,7 +40,7 @@ Exit codes tell a script what happened: 0 when an item was accepted, 2 when the 
 
 ## Settings
 
-Flags cover one run (`zmenu --help` lists them and the keys). To keep a setting, put it in `~/.config/gmenu/config.yaml`, or in `~/.config/gmenu/<menu-id>/config.yaml` for menus started with `--menu-id <menu-id>`. The folder is named after gmenu, zmenu's predecessor. `zmenu --init-config` writes the file with every default. It will not overwrite an existing one. A few lines are enough:
+Flags cover one run (`zmenu --help` lists them and the keys). To keep a setting, put it in `~/.config/gmenu/config.yaml`, or in `~/.config/gmenu/<menu-id>/config.yaml` for menus started with `--menu-id <menu-id>`. A menu's own file is used instead of the base file, not on top of it. The folder is named after gmenu, zmenu's predecessor. `zmenu --init-config` writes the file with every default. It will not overwrite an existing one. A few lines are enough:
 
 ```yaml
 prompt: Go to

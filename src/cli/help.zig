@@ -18,7 +18,7 @@ pub const text =
     \\
     \\Exit codes: 0 accepted, 1 error (such as empty stdin), 2 cancelled (Esc, click away)
     \\Settings also come from GMENU_* env vars and ~/.config/gmenu/config.yaml
-    \\(~/.config/gmenu/<menu-id>/config.yaml for one menu); --init-config writes one.
+    \\(a menu's own ~/.config/gmenu/<menu-id>/config.yaml replaces it); --init-config writes one.
     \\
     \\Keys:
     \\  Enter                       Accept the selected row, or the typed text if nothing matches

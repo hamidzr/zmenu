@@ -10,9 +10,11 @@ was driven in a detached tmux and a pty; no window was shown.
 
 1. **Long lines pushed the query off screen in `--terminal`** (bug). Rows wrap
    but the list counts one line each: in 40x12, five long paths hid the search
-   line and rows 1 to 3. Autowrap is now off while rows are drawn. Impact high,
+   line and rows 1 to 3. Autowrap is now off while rows are drawn, and a long
+   query or prompt (which still wraps, so typing stays visible) takes rows from
+   the list. Impact high,
    effort small, risk low (the last column shows the line's last character).
-   Done in `5ed9ef6`, `5ffdabd`.
+   Done in `5ed9ef6`, `5ffdabd`, plus the review follow-up.
 2. **Cancel printed `SearchInput cancelled`** (`src/terminal.zig`, prompt glued to
    the message). Done in `06ec8fa`.
 3. **`--help` listed no keys and no config path.** Done in `dabadbd`.
@@ -28,7 +30,8 @@ Below the cutline:
 
 5. **Homebrew still ships 0.1.1**, without the fixes made since. Recommended:
    release 0.1.2 after this round lands.
-6. **`just search-bench` fails** (251 ms against 250 ms on one case): it times
+6. **`just search-bench` can fail** (251 ms against 250 ms on one case in this
+   round, 172 ms at worst in review): it times
    `filterIndices`, which the app does not call, over one page per label. The
    same input takes 4 ms through `menu.Model`. Recommended: point the benchmark
    at the model.
