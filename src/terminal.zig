@@ -444,9 +444,17 @@ fn enableRawMode(fd: std.posix.fd_t) !std.posix.termios {
     return term;
 }
 
+/// DECAWM, understood by every terminal in use; it also copes with wide characters
+const autowrap_off = "\x1b[?7l";
+const autowrap_on = "\x1b[?7h";
+
 fn render(tty: *std.Io.File, prompt: [:0]const u8, ui: *Session) !void {
     try io_compat.filePrint(tty, "\x1b[2J\x1b[H", .{});
     try io_compat.filePrint(tty, "{f}: {f}\r\n", .{ printable(prompt), printable(ui.query.items) });
+    // rows are counted as one line each: cut long ones at the edge instead of
+    // wrapping, which scrolled the query and selection off the screen
+    try io_compat.filePrint(tty, autowrap_off, .{});
+    defer io_compat.filePrint(tty, autowrap_on, .{}) catch {};
     try io_compat.filePrint(tty, "--------------------------------\r\n", .{});
 
     const numeric_enabled = ui.numericEnabled();
@@ -610,6 +618,29 @@ fn testSession(allocator: std.mem.Allocator, labels: []const [:0]const u8, confi
 
 fn typeText(ui: *Session, allocator: std.mem.Allocator, text: []const u8) !void {
     for (text) |ch| try std.testing.expectEqual(Session.Step.redraw, try ui.handle(allocator, .{ .char = ch }));
+}
+
+test "render keeps every row on one screen line" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const scratch = try test_env.Scratch.init(allocator, "terminal-render");
+    defer scratch.deinit();
+    var ui = try testSession(allocator, &.{"long"}, appconfig.defaults());
+    defer ui.deinit(allocator);
+
+    const path = try scratch.path("/tty");
+    var out = try io_compat.createFileAbsolute(path, .{});
+    try render(&out, "Search", &ui);
+    io_compat.closeFile(out);
+
+    var file = try io_compat.openFileAbsolute(path, .{});
+    defer io_compat.closeFile(file);
+    const drawn = try io_compat.readAllFile(allocator, file, 4096);
+    const off = std.mem.indexOf(u8, drawn, autowrap_off).?;
+    const row = std.mem.indexOf(u8, drawn, "long").?;
+    try std.testing.expect(off < row);
+    try std.testing.expect(std.mem.endsWith(u8, drawn, autowrap_on));
 }
 
 test "Session arrows move the selection and Enter prints it" {
