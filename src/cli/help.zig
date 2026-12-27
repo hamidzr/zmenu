@@ -17,7 +17,16 @@ pub const text =
     \\  zmenuctl --menu-id demo append alpha bravo   (from another shell)
     \\
     \\Exit codes: 0 accepted, 1 error (such as empty stdin), 2 cancelled (Esc, click away)
-    \\Settings also come from GMENU_* env vars and config.yaml; see --init-config.
+    \\Settings also come from GMENU_* env vars and ~/.config/gmenu/config.yaml
+    \\(~/.config/gmenu/<menu-id>/config.yaml for one menu); --init-config writes one.
+    \\
+    \\Keys:
+    \\  Enter                       Accept the selected row, or the typed text if nothing matches
+    \\  Up/Down, Tab, Ctrl+N/P      Move the selection
+    \\  Cmd+1..9                    Accept that row (--terminal: digits 1..9, up to 9 matches)
+    \\  Cmd+K                       Actions for the selected item (IPC items that declare them)
+    \\  Ctrl+L                      Clear the query
+    \\  Esc                         Clear the query, then cancel (--terminal: cancel at once)
     \\
     \\Flags:
     \\  -h, --help                  Show this help text
@@ -91,6 +100,12 @@ test "help lists every user-facing flag the parser accepts" {
         "--no-share-usage",
     }) |flag| {
         try std.testing.expect(std.mem.indexOf(u8, text, flag) != null);
+    }
+}
+
+test "help names the keys and the config file" {
+    for ([_][]const u8{ "Keys:", "Esc", "Cmd+1..9", "~/.config/gmenu/config.yaml" }) |needle| {
+        try std.testing.expect(std.mem.indexOf(u8, text, needle) != null);
     }
 }
 
