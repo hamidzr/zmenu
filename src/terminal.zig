@@ -59,7 +59,7 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
                 .redraw => try render(&tty, config.placeholder, &ui),
                 .accept => break,
                 .cancel => {
-                    io_compat.filePrint(tty, "\r\n{f}Input cancelled\r\n", .{printable(config.placeholder)}) catch {};
+                    io_compat.filePrint(tty, "\r\nInput cancelled\r\n", .{}) catch {};
                     return exit_codes.user_canceled;
                 },
             }
