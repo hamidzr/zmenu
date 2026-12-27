@@ -3,6 +3,38 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2026-12-27: app round (macOS, headless)
+
+Focus: startup, large-input filtering, first use after install. Terminal mode
+was driven in a detached tmux and a pty; no window was shown.
+
+1. **Long lines pushed the query off screen in `--terminal`** (bug). Rows wrap
+   but the list counts one line each: in 40x12, five long paths hid the search
+   line and rows 1 to 3. Autowrap is now off while rows are drawn. Impact high,
+   effort small, risk low (the last column shows the line's last character).
+   Done in `5ed9ef6`, `5ffdabd`.
+2. **Cancel printed `SearchInput cancelled`** (`src/terminal.zig`, prompt glued to
+   the message). Done in `06ec8fa`.
+3. **`--help` listed no keys and no config path.** Done in `dabadbd`.
+4. **README never gave the config path or the 16 MiB stdin limit**, and the app
+   launcher one-liner ran `open -a ""` after Esc. Done in `e0ef6df`.
+
+Speed, ReleaseFast, 200k path-like lines: read 19 ms, model 10 ms, a keystroke
+1 to 35 ms (terminal mode 26 to 41 ms including drawing). Offscreen start to
+model ready: 66 ms for 3 lines, 100 ms for 200k; about 42 ms is AppKit's app
+init. GUI peak memory at 200k lines (7 MB input): 330 MB. No change made.
+
+Below the cutline:
+
+5. **Homebrew still ships 0.1.1**, without the fixes made since. Recommended:
+   release 0.1.2 after this round lands.
+6. **`just search-bench` fails** (251 ms against 250 ms on one case): it times
+   `filterIndices`, which the app does not call, over one page per label. The
+   same input takes 4 ms through `menu.Model`. Recommended: point the benchmark
+   at the model.
+7. **`--terminal` clears the visible screen** and leaves it cleared. Recommended:
+   draw on the alternate screen so the terminal comes back as it was.
+
 ## 2026-12-23: improve round (macOS, headless)
 
 Focus: search and ranking, then choosing the wrong item, then settings that do
