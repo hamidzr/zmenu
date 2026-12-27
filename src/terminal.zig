@@ -634,7 +634,7 @@ test "render keeps every row on one screen line" {
     try render(&out, "Search", &ui);
     io_compat.closeFile(out);
 
-    var file = try io_compat.openFileAbsolute(path, .{});
+    const file = try io_compat.openFileAbsolute(path, .{});
     defer io_compat.closeFile(file);
     const drawn = try io_compat.readAllFile(allocator, file, 4096);
     const off = std.mem.indexOf(u8, drawn, autowrap_off).?;
