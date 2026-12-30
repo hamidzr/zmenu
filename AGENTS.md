@@ -11,7 +11,7 @@
 
 - `src/main.zig` parses configuration and dispatches to GUI or terminal mode; `src/zmenuctl.zig` is the IPC client entry point.
 - `src/app.zig` orchestrates AppKit setup. `src/app/` separates state, Objective-C classes/callbacks, views, filtering/selection logic, helpers, and streamed updates.
-- `src/terminal.zig` provides interactive terminal mode: `decodeKey` turns tty bytes into keys (escape sequences, bare Esc after a 100 ms wait, UTF-8 sequences as one code point; backspace removes a whole code point) and `Session` drives a `menu.Model` with the configured search options, so ranking, selection and accept match the GUI.
+- `src/terminal.zig` provides interactive terminal mode: `decodeKey` turns tty bytes into keys (escape sequences, bare Esc after a 100 ms wait, UTF-8 sequences as one code point; backspace removes a whole code point) and `Session` drives a `menu.Model` with the configured search options, so ranking, selection and accept match the GUI. It draws on the alternate screen; `restoreTty` undoes screen and tty modes from both defers and the HUP/INT/QUIT/TERM handler, so anything printed for the user goes after it.
 - `src/cli.zig` and `src/cli/` handle arguments, environment variables, config files, and path resolution; `src/config.zig` defines settings and defaults.
 - `src/accept.zig` decides what accepting prints (selection, first match, custom query, IPC payload) as plain testable Zig.
 - `src/menu.zig` owns menu items and the model; `src/search.zig` and `src/search/` implement matching and scoring.
@@ -34,7 +34,7 @@
 - `zig build` / `just build`: build both `zmenu` and `zmenuctl` into `zig-out/bin/`.
 - `zig build run` / `just run`: build and launch the GUI; supply newline-separated stdin unless using `--ipc-only`.
 - `just dev`: launch with sample stdin items.
-- `zig build test` / `just test`: run search and streamed-update tests.
+- `zig build test`: run search and streamed-update tests. `just test` also runs `scripts/terminal_screen_test.py` (headless, private pty; needs python3), which checks terminal mode restores the screen and tty modes on every exit path.
 - `just fmt`: format `src/` with Zig; `just check`: `zig fmt --check src/` plus `zig build test` (tests are intentionally part of `check` here; both are fast and headless).
 - `just install`: ReleaseFast build of both binaries straight into `~/.local/bin/` (`--prefix ~/.local`); `zig-out/` stays the debug dev build. Run after changes to refresh installed copies.
 - `just snapshot`: dev-only offscreen render to `zig-out/snapshots/*.png` (dark and light, query, no-results, loading, IPC icons, and the v3 cases: subtitle/detail rows, calc, prefix, fallback, scope, ranking, loading spinner). It never shows or activates a window (activation policy Prohibited, no `orderFront`, no socket or pid file), so it is safe to run without stealing focus; read the PNGs to verify UI changes. Driven by `ZMENU_SNAPSHOT=<out.png>` plus optional `ZMENU_SNAPSHOT_IPC=<file>` (one IPC JSON message), `ZMENU_SNAPSHOT_SELECT=<n>`, `ZMENU_SNAPSHOT_APPEARANCE=light|dark`, `ZMENU_SNAPSHOT_ACTIONS=1` (open the Cmd+K panel), `ZMENU_SNAPSHOT_ACTIONS_SELECT=<n>`, `ZMENU_SNAPSHOT_CONFIRM=<mods|1>` (accept once to show the confirm prompt; the v3-footer, v3-panel and v3-confirm cases use `samples/snapshot_v3_actions.json`); code in `src/app/snapshot.zig`, samples in `samples/snapshot_*`, runner `scripts/snapshot.sh`. Vibrancy renders empty offscreen, so a solid approximation is painted behind the content; real blur, screen placement and clicks are not covered.

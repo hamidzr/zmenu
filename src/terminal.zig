@@ -16,7 +16,7 @@ pub fn run(config: appconfig.Config, allocator: std.mem.Allocator) !void {
     if (code != exit_codes.no_error) std.process.exit(code);
 }
 
-/// owns the pid file and raw tty mode, so its defers run before run() exits
+/// owns the pid file, raw tty mode and the screen, so its defers run before run() exits
 fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     const items = menu.readItems(allocator, config.unique) catch |err| {
         io_compat.stderrPrint("{s}\n", .{menu.readItemsErrorMessage(err)}) catch {};
@@ -36,11 +36,20 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     };
     defer io_compat.closeFile(tty);
 
-    const original_term = enableRawMode(tty.handle) catch {
+    const original_term = std.posix.tcgetattr(tty.handle) catch {
         io_compat.stderrPrint("zmenu: unable to enter raw mode\n", .{}) catch {};
         return exit_codes.unknown_error;
     };
-    defer std.posix.tcsetattr(tty.handle, .NOW, original_term) catch {};
+    // caught before the first change, so a kill at any point can undo it
+    restore_fd = tty.handle;
+    restore_term = original_term;
+    const old_actions = catchKillSignals();
+    defer releaseKillSignals(old_actions);
+    defer restoreTty();
+    enableRawMode(tty.handle, original_term) catch {
+        io_compat.stderrPrint("zmenu: unable to enter raw mode\n", .{}) catch {};
+        return exit_codes.unknown_error;
+    };
 
     var ui = try Session.init(allocator, items, config);
     defer ui.deinit(allocator);
@@ -49,6 +58,8 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     // before anything is drawn, like the GUI in classic mode
     const interactive = !ui.shouldAutoAccept();
     if (interactive) {
+        on_alt_screen.store(true, .seq_cst);
+        try io_compat.filePrint(tty, screen_enter, .{});
         try render(&tty, config.placeholder, &ui);
 
         var source = TtySource{ .fd = tty.handle };
@@ -59,17 +70,19 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
                 .redraw => try render(&tty, config.placeholder, &ui),
                 .accept => break,
                 .cancel => {
-                    io_compat.filePrint(tty, "\r\nInput cancelled\r\n", .{}) catch {};
+                    // said on the restored screen, where it stays
+                    restoreTty();
+                    io_compat.filePrint(tty, "Input cancelled\n", .{}) catch {};
                     return exit_codes.user_canceled;
                 },
             }
         }
     }
 
-    // the menu was drawn on the tty, so clear it there; stdout carries only the pick
-    if (interactive) io_compat.filePrint(tty, "\x1b[2J\x1b[H", .{}) catch {};
-    // cooked mode again so a newline on a terminal stdout or stderr returns the cursor
-    std.posix.tcsetattr(tty.handle, .NOW, original_term) catch {};
+    // before anything is printed: stdout may be this terminal, and text written to
+    // the alternate screen is gone once it closes. Cooked mode again, so a newline
+    // returns the cursor
+    restoreTty();
     const picked = ui.pick(allocator) orelse {
         io_compat.stderrPrint("zmenu: no matches\n", .{}) catch {};
         return exit_codes.unknown_error;
@@ -413,8 +426,56 @@ fn lastCodePointStart(text: []const u8) usize {
     return if (start + len == text.len) start else text.len - 1;
 }
 
-fn enableRawMode(fd: std.posix.fd_t) !std.posix.termios {
-    const term = try std.posix.tcgetattr(fd);
+/// DECSET 1049, the alternate screen less and vim use: leaving it brings back
+/// what was there before the menu
+const screen_enter = "\x1b[?1049h";
+/// also turns autowrap back on (a kill can land mid-render) and clears first, for
+/// terminals with the alternate screen turned off
+const screen_leave = autowrap_on ++ "\x1b[2J\x1b[H\x1b[?1049l";
+
+/// what closing has to undo; globals so a signal handler can reach them
+var restore_fd: std.posix.fd_t = -1;
+var restore_term: std.posix.termios = undefined;
+var on_alt_screen: std.atomic.Value(bool) = .init(false);
+
+/// leaves the alternate screen if on it and puts the tty modes back. Only write()
+/// and tcsetattr(), both safe in a signal handler; running it twice is harmless
+fn restoreTty() void {
+    if (on_alt_screen.swap(false, .seq_cst)) _ = std.c.write(restore_fd, screen_leave, screen_leave.len);
+    std.posix.tcsetattr(restore_fd, .NOW, restore_term) catch {};
+}
+
+/// the catchable signals that end a terminal program: hangup, kill, and INT/QUIT
+/// sent from outside (the keys arrive as bytes in raw mode)
+const kill_signals = [_]std.posix.SIG{ .HUP, .INT, .QUIT, .TERM };
+
+fn onKillSignal(sig: std.posix.SIG) callconv(.c) void {
+    restoreTty();
+    // die of the same signal, so the caller sees how the menu ended; it is
+    // blocked until this handler returns
+    std.posix.sigaction(sig, &signalAction(std.posix.SIG.DFL), null);
+    _ = std.c.raise(sig);
+}
+
+fn signalAction(handler: ?std.posix.Sigaction.handler_fn) std.posix.Sigaction {
+    return .{ .handler = .{ .handler = handler }, .mask = std.posix.sigemptyset(), .flags = 0 };
+}
+
+/// returns the previous actions; an ignored signal (nohup) stays ignored
+fn catchKillSignals() [kill_signals.len]std.posix.Sigaction {
+    var old: [kill_signals.len]std.posix.Sigaction = undefined;
+    for (kill_signals, &old) |sig, *previous| {
+        std.posix.sigaction(sig, null, previous);
+        if (previous.handler.handler != std.posix.SIG.IGN) std.posix.sigaction(sig, &signalAction(onKillSignal), null);
+    }
+    return old;
+}
+
+fn releaseKillSignals(old: [kill_signals.len]std.posix.Sigaction) void {
+    for (kill_signals, old) |sig, previous| std.posix.sigaction(sig, &previous, null);
+}
+
+fn enableRawMode(fd: std.posix.fd_t, term: std.posix.termios) !void {
     var raw = term;
 
     raw.iflag.BRKINT = false;
@@ -441,7 +502,6 @@ fn enableRawMode(fd: std.posix.fd_t) !std.posix.termios {
     raw.cc[@backingInt(std.posix.V.TIME)] = 0;
 
     try std.posix.tcsetattr(fd, .NOW, raw);
-    return term;
 }
 
 /// DECAWM, understood by every terminal in use; it also copes with wide characters

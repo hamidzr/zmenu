@@ -23,9 +23,11 @@ run:
 dev:
 	printf "alpha\nbeta\ngamma\ndelta\nepsilon\n" | zig build run
 
-# run zig tests
+# run zig tests, then the terminal screen restore test on a private pty
 test:
 	zig build test
+	zig build
+	scripts/terminal_screen_test.py
 
 # run all formatters
 fmt:
