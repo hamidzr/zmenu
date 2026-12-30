@@ -49,7 +49,7 @@ def modes():
     return attrs
 
 
-def run(zmenu, keys=b"", sig=None, stdout_mode="pipe", ignore_hup=False, flags=()):
+def run(zmenu, keys=b"", sig=None, stdout_mode="pipe", ignore_hup=False, stuck=False, flags=()):
     """Start one menu, wait until it is drawn, act on it, return (report, tty bytes)."""
     with tempfile.TemporaryDirectory(prefix="zmenu-tty-") as home:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GMENU_")}
@@ -73,6 +73,8 @@ def run(zmenu, keys=b"", sig=None, stdout_mode="pipe", ignore_hup=False, flags=(
                     screen += os.read(master, 4096)
                 if not acted and RULE in screen.partition(RULE)[2]:
                     acted = True
+                    if stuck:
+                        kill_stuck(home, master)
                     if sig is not None:
                         with open(os.path.join(home, "tty.pid")) as pid_file:
                             os.kill(int(pid_file.read()), sig)
@@ -93,6 +95,18 @@ def run(zmenu, keys=b"", sig=None, stdout_mode="pipe", ignore_hup=False, flags=(
             for fd in (master, slave, report_read):
                 os.close(fd)
         return json.loads(report), screen
+
+
+def kill_stuck(home, master):
+    """Two kills while nobody reads the terminal, so zmenu's writes block."""
+    with open(os.path.join(home, "tty.pid")) as pid_file:
+        pid = int(pid_file.read())
+    # enough redraws to fill the pty's output queue
+    os.write(master, b"\x1b[B" * 100)
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        time.sleep(0.3)
+        os.kill(pid, sig)
+    time.sleep(0.3)
 
 
 def check(name, result, code, stdout="", after=b""):
@@ -116,6 +130,10 @@ def main() -> None:
     check("Ctrl-C", run(zmenu, b"\x03"), 2, after=b"Input cancelled\r\n")
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGQUIT):
         check(sig.name, run(zmenu, sig=sig), -sig)
+    report, screen = run(zmenu, stuck=True)
+    assert report["code"] in (-signal.SIGTERM, -signal.SIGINT) and report["restored"], report
+    assert screen.count(LEAVE) == 1 and screen.endswith(LEAVE), f"stuck output: {screen[-200:]!r}"
+    print("ok second kill while output is stuck")
     check("stdout pipe closed", run(zmenu, b"\r", stdout_mode="closed"), 1)
     check("no match", run(zmenu, b"zzz\r", flags=["--no-custom-selection"]), 1, after=b"zmenu: no matches\r\n")
     # as under nohup: the signal stays ignored and the menu keeps working

@@ -58,8 +58,7 @@ fn session(config: appconfig.Config, allocator: std.mem.Allocator) !u8 {
     // before anything is drawn, like the GUI in classic mode
     const interactive = !ui.shouldAutoAccept();
     if (interactive) {
-        on_alt_screen.store(true, .seq_cst);
-        try io_compat.filePrint(tty, screen_enter, .{});
+        try enterScreen(&tty);
         try render(&tty, config.placeholder, &ui);
 
         var source = TtySource{ .fd = tty.handle };
@@ -438,9 +437,21 @@ var restore_fd: std.posix.fd_t = -1;
 var restore_term: std.posix.termios = undefined;
 var on_alt_screen: std.atomic.Value(bool) = .init(false);
 
-/// leaves the alternate screen if on it and puts the tty modes back. Only write()
-/// and tcsetattr(), both safe in a signal handler; running it twice is harmless
+/// the flag and the screen change together: a kill in between would clear the
+/// screen being preserved
+fn enterScreen(tty: *std.Io.File) !void {
+    const mask = blockKillSignals();
+    defer setSignalMask(mask);
+    on_alt_screen.store(true, .seq_cst);
+    try io_compat.filePrint(tty, screen_enter, .{});
+}
+
+/// leaves the alternate screen if on it and puts the tty modes back. Only calls
+/// that are safe in a signal handler; running it twice is harmless
 fn restoreTty() void {
+    // a second signal must not end the process while the first write is stuck
+    const mask = blockKillSignals();
+    defer setSignalMask(mask);
     if (on_alt_screen.swap(false, .seq_cst)) _ = std.c.write(restore_fd, screen_leave, screen_leave.len);
     std.posix.tcsetattr(restore_fd, .NOW, restore_term) catch {};
 }
@@ -455,6 +466,19 @@ fn onKillSignal(sig: std.posix.SIG) callconv(.c) void {
     // blocked until this handler returns
     std.posix.sigaction(sig, &signalAction(std.posix.SIG.DFL), null);
     _ = std.c.raise(sig);
+}
+
+/// returns the mask to restore
+fn blockKillSignals() std.posix.sigset_t {
+    var set = std.posix.sigemptyset();
+    for (kill_signals) |sig| std.posix.sigaddset(&set, sig);
+    var old: std.posix.sigset_t = undefined;
+    std.posix.sigprocmask(std.posix.SIG.BLOCK, &set, &old);
+    return old;
+}
+
+fn setSignalMask(mask: std.posix.sigset_t) void {
+    std.posix.sigprocmask(std.posix.SIG.SETMASK, &mask, null);
 }
 
 fn signalAction(handler: ?std.posix.Sigaction.handler_fn) std.posix.Sigaction {
