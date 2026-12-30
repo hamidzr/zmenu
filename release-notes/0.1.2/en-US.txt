@@ -1,0 +1,10 @@
+zmenu --terminal puts your screen back when it closes, the way less and vim do.
+In terminal mode, long rows and long searches no longer push the search line off the screen.
+Terminal mode adds Ctrl+L, Home, End, Page Up and Page Down, remembers your last search for a menu id, and supports --auto-accept.
+Search now finds more accented, Greek, Cyrillic, Vietnamese, Korean and Japanese text.
+Typo suggestions always rank below real matches, and --auto-accept never picks one.
+zmenu --help lists the keys and where the settings file is.
+The GMENU_LIMIT variable now sets the search limit.
+The calculator gets large whole numbers and sums that cancel out right.
+Your chosen item stays selected while a script updates the list.
+The window stays visible if macOS won't bring it to the front.

@@ -1,6 +1,6 @@
 .{
     .name = .zmenu,
-    .version = "0.1.1",
+    .version = "0.1.2",
     .fingerprint = 0x2901eafc6ace330b,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
