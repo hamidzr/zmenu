@@ -44,11 +44,15 @@ pub fn fuzzyDocSearch(
     outer: for (candidates, 0..) |doc_index, position| {
         const doc = docs[doc_index];
         var total: i32 = 0;
+        var count: i32 = 0;
         var tokens = std.mem.splitScalar(u8, query, ' ');
         while (tokens.next()) |token| {
             if (token.len == 0) continue;
             total +|= rank.docTokenScore(token, doc.label, doc.subtitle, doc.keywords) orelse continue :outer;
+            count +|= 1;
         }
+        const app_name = if (doc.role == .window) doc.subtitle else "";
+        total = rank.wholeFieldScore(query, doc.label, app_name, total, count);
         matches.appendAssumeCapacity(.{ .index = position, .score = total });
     }
     std.mem.sort(types.Match, matches.items, {}, scoreDescIndexAsc);

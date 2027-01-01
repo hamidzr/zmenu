@@ -177,16 +177,23 @@ fn foldText(arena: *std.heap.ArenaAllocator, text: []const u8) []const u8 {
     return search.fold.foldAlloc(arena.allocator(), text) catch text;
 }
 
+fn docRole(kind: ?[]const u8) search.Role {
+    const name = kind orelse return .plain;
+    if (std.mem.eql(u8, name, "window")) return .window;
+    return .plain;
+}
+
 /// What an item is searched by, folded once here instead of per keystroke.
 /// Template items are never matched, so only their label is kept.
 fn makeDoc(arena: *std.heap.ArenaAllocator, item: MenuItem) search.Doc {
     const label = foldText(arena, item.label);
     if (item.template != .none) return .{ .label = label, .haystack = label };
+    const role = docRole(item.kind);
     const subtitle = if (item.subtitle) |text| foldText(arena, text) else "";
     const keywords = if (item.keywords) |text| foldText(arena, text) else "";
-    if (subtitle.len == 0 and keywords.len == 0) return .{ .label = label, .haystack = label };
+    if (subtitle.len == 0 and keywords.len == 0) return .{ .label = label, .haystack = label, .role = role };
     const haystack = std.fmt.allocPrint(arena.allocator(), "{s}  {s} {s}", .{ label, subtitle, keywords }) catch label;
-    return .{ .label = label, .subtitle = subtitle, .keywords = keywords, .haystack = haystack };
+    return .{ .label = label, .subtitle = subtitle, .keywords = keywords, .haystack = haystack, .role = role };
 }
 
 pub const Model = struct {
@@ -1018,6 +1025,40 @@ test "search covers subtitle and keywords with the label ranked first" {
 
     model.applyFilter("scratch", .{});
     try std.testing.expectEqualStrings("Notes", model.selectedItem().?.label);
+}
+
+fn windowItem(label: [:0]const u8, app_name: [:0]const u8) MenuItem {
+    return .{ .label = label, .index = 0, .icon = null, .subtitle = app_name, .kind = "window" };
+}
+
+test "a window whose app name is the query ranks above a longer label that starts with it" {
+    const allocator = std.testing.allocator;
+    const items = try allocator.dupe(MenuItem, &.{
+        richItem("Slack status page", "status.example.com", null),
+        windowItem("general - Acme", "Slack"),
+        windowItem("Slack | random", "Slack"),
+        windowItem("New Tab", "Google Chrome"),
+        richItem("Google Chrome release notes", "example.com", null),
+        richItem("Google Chrome", null, null),
+        richItem("Notes - standup", null, null),
+        richItem("draft.md", "notes", null),
+    });
+    var model = try Model.init(allocator, items, false);
+    defer model.deinit(allocator);
+
+    // the windows of the app, the one whose title names it too first
+    model.applyFilter("slack", .{});
+    try expectRows(&model, &.{ "Slack | random", "general - Acme", "Slack status page" });
+    // an app name of several words counts as one field; the label that is the
+    // whole query stays above it
+    model.applyFilter("google chrome", .{});
+    try expectRows(&model, &.{ "Google Chrome", "New Tab", "Google Chrome release notes" });
+    // only a window's subtitle is an app name: a folder does not jump the label
+    model.applyFilter("notes", .{ .levenshtein_fallback = false });
+    try expectRows(&model, &.{ "Notes - standup", "Google Chrome release notes", "draft.md" });
+    // part of the field is an ordinary subtitle hit
+    model.applyFilter("slac", .{});
+    try std.testing.expectEqualStrings("Slack status page", model.rowLabel(0));
 }
 
 test "accented subtitles and keywords are folded" {

@@ -11,6 +11,8 @@ const substring_base: i32 = 1000;
 const exact_label_bonus: i32 = 600;
 const prefix_bonus: i32 = 300;
 const word_start_bonus: i32 = 150;
+// between a label-prefix substring and an exact label
+const exact_field_base: i32 = 1400;
 const case_match_bonus: i32 = 20;
 // between a word-start substring and a label-prefix substring
 const acronym_base: i32 = 1180;
@@ -36,6 +38,22 @@ const reachable_floor: i32 = unreachable_score / 2;
 /// subtitle or keywords hit.
 const subtitle_divisor: i32 = 2;
 const keywords_divisor: i32 = 3;
+
+/// A query that is a whole field names the item, so it counts per token and not
+/// only for one-word queries. `app_name` is the field naming an item's app
+/// (empty when it has none): being exactly the query puts it above any label that merely starts with it, and below a label
+/// that is the query. `total` is the sum of the token scores; what it has above
+/// plain substring hits keeps such items in their label order.
+pub fn wholeFieldScore(query: []const u8, label: []const u8, app_name: []const u8, total: i32, tokens: i32) i32 {
+    if (app_name.len == query.len and std.ascii.eqlIgnoreCase(app_name, query)) {
+        const in_label = @divTrunc(@max(total - tokens *| substring_base, 0), 10);
+        return @max(total, tokens *| exact_field_base +| in_label);
+    }
+    if (label.len == query.len and std.ascii.eqlIgnoreCase(label, query)) {
+        return @max(total, tokens *| (substring_base + prefix_bonus + exact_label_bonus));
+    }
+    return total;
+}
 
 /// Score of one token against an item's label, subtitle and keywords (folded
 /// text; the latter two may be empty): the best of the label score and the

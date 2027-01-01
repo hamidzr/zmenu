@@ -67,6 +67,8 @@ Version 3 is a superset of version 2. zmenu accepts both; every v3 field is opti
 
 Matching: label, subtitle and keywords are searched. A label hit scores higher than a subtitle hit, which scores higher than a keywords hit, so "safari" ranks the Safari app above a tab whose subtitle mentions safari. Highlights cover the label and the subtitle only.
 
+On a `kind: "window"` item the subtitle is taken to be the app name. With the default fuzzy method, a query that is exactly that name (ASCII case-insensitive, after folding) ranks the window above labels that merely start with it; only a label that is exactly the query ranks higher.
+
 ### Template items
 
 Template items never take part in fuzzy matching and are not counted in the "n / total" counter. Their rows are normal rows for selection, the number shortcuts and keyboard navigation.

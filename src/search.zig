@@ -18,6 +18,7 @@ pub const SearchMethod = types.SearchMethod;
 pub const Options = types.Options;
 pub const Match = types.Match;
 pub const Doc = types.Doc;
+pub const Role = types.Role;
 
 pub fn filterIndices(
     labels: []const []const u8,
