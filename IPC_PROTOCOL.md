@@ -69,6 +69,8 @@ Matching: label, subtitle and keywords are searched. A label hit scores higher t
 
 On a `kind: "window"` item the subtitle is taken to be the app name. With the default fuzzy method, a query that is exactly that name (ASCII case-insensitive, after folding) ranks the window above labels that merely start with it; only a label that is exactly the query ranks higher.
 
+A `kind: "status"` item is a notice from the client, such as a warning. While a query is typed it is listed after the other items that match, unless `--preserve-order` is set; with an empty query it keeps the place the client gave it.
+
 ### Template items
 
 Template items never take part in fuzzy matching and are not counted in the "n / total" counter. Their rows are normal rows for selection, the number shortcuts and keyboard navigation.

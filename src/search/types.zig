@@ -23,8 +23,9 @@ pub const Match = struct {
     suggested: bool = false,
 };
 
-/// What an item's kind means for ranking: a window's subtitle names its app.
-pub const Role = enum { plain, window };
+/// What an item's kind means for ranking: a window's subtitle names its app,
+/// and a client's status or warning row is a notice, not something to open.
+pub const Role = enum { plain, window, notice };
 
 /// The text an item is searched by, all folded (see fold.zig). Subtitle and
 /// keywords are empty when the item has none.

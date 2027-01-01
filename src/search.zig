@@ -116,11 +116,26 @@ pub fn filterDocs(
         }
         // match indexes are positions in candidates; hand back doc indexes
         for (matches.items) |*match| match.index = candidates[match.index];
+        if (!opts.preserve_order) sinkNotices(docs, matches.items);
     }
 
     for (matches.items[0..effectiveLimit(opts.limit, matches.items.len)]) |match| {
         out_indices.appendAssumeCapacity(match.index);
     }
+}
+
+/// Moves notices behind the other matches of their group (text the query
+/// matched, then typo suggestions), keeping the order within each.
+fn sinkNotices(docs: []const Doc, matches: []Match) void {
+    for (matches) |match| {
+        if (docs[match.index].role == .notice) break;
+    } else return;
+    std.mem.sort(Match, matches, docs, noticeLast);
+}
+
+fn noticeLast(docs: []const Doc, a: Match, b: Match) bool {
+    if (a.suggested != b.suggested) return b.suggested;
+    return docs[a.index].role != .notice and docs[b.index].role == .notice;
 }
 
 fn fillView(view: *std.ArrayList([]const u8), docs: []const Doc, candidates: []const usize, comptime field: enum { label, haystack }) void {

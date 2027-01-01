@@ -180,6 +180,7 @@ fn foldText(arena: *std.heap.ArenaAllocator, text: []const u8) []const u8 {
 fn docRole(kind: ?[]const u8) search.Role {
     const name = kind orelse return .plain;
     if (std.mem.eql(u8, name, "window")) return .window;
+    if (std.mem.eql(u8, name, "status")) return .notice;
     return .plain;
 }
 
@@ -1059,6 +1060,35 @@ test "a window whose app name is the query ranks above a longer label that start
     // part of the field is an ordinary subtitle hit
     model.applyFilter("slac", .{});
     try std.testing.expectEqualStrings("Slack status page", model.rowLabel(0));
+}
+
+test "status rows rank after the real matches of a query" {
+    const allocator = std.testing.allocator;
+    var model = try Model.init(allocator, try allocator.dupe(MenuItem, &.{
+        kindItem("warn", "! Tabs missing", "status"),
+        kindItem("warn2", "! Tasks unavailable", "status"),
+        kindItem("win", "New Tab", "window"),
+        kindItem("app", "Stats", "app"),
+    }), false);
+    defer model.deinit(allocator);
+
+    // the client's order stands until something is typed
+    model.applyFilter("", .{});
+    try expectRows(&model, &.{ "! Tabs missing", "! Tasks unavailable", "New Tab", "Stats" });
+    for ([_]search.SearchMethod{ .fuzzy, .fuzzy1, .fuzzy3, .direct }) |method| {
+        model.applyFilter("ta", .{ .method = method });
+        errdefer std.debug.print("{t}\n", .{method});
+        var notices: usize = 0;
+        for (0..model.rowCount()) |row| {
+            if (model.rowItem(row).label[0] == '!') notices += 1 else try std.testing.expectEqual(@as(usize, 0), notices);
+        }
+        try std.testing.expect(notices > 0 and notices < model.rowCount());
+    }
+    // still found when nothing else matches
+    model.applyFilter("missing", .{});
+    try expectRows(&model, &.{"! Tabs missing"});
+    model.applyFilter("ta", .{ .preserve_order = true });
+    try std.testing.expectEqualStrings("! Tabs missing", model.rowLabel(0));
 }
 
 test "accented subtitles and keywords are folded" {
