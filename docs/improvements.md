@@ -3,6 +3,43 @@
 Newest first. Each round ranks evidence-backed findings, fixes the top items one commit each with an
 independent review, and leaves the rest below the cutline with a recommended action.
 
+## 2027-01-02: ranking round (macOS, headless)
+
+Focus: the row the user means is on top. Each problem was reproduced with a
+failing test or a probe over invented items. No window was shown.
+
+1. **A window of the typed app ranked under a title that merely starts with the
+   name** (search). For `slack`, a tab titled "Slack status page" came first and
+   the Slack windows, which name the app only in their subtitle, came after.
+   `google chrome` and `terminal` did the same. On a `kind: "window"` item a
+   query that is exactly the subtitle now ranks above labels that start with it;
+   a label that is the whole query stays first, also for several words. Only
+   windows, so a folder or site name in another subtitle changes nothing. Done
+   in `e6391a4`.
+2. **A status row ranked above real items** (search). For `ta`, a "Tabs missing"
+   warning came first and took Enter. While a query is typed, `kind: "status"`
+   rows are now listed after the other matches. Done in `79abbf2`.
+
+A keystroke over 200k items (ReleaseFast, best of 9, with window and status rows
+among them) took 13 to 22 ms before and after, within run-to-run noise.
+
+Checked, no change:
+
+- A long query in the window: the search field scrolls to the caret while typing
+  (probed offscreen with the same field settings) and the list stays. A restored
+  long query shows its start, selected, so typing replaces it.
+- The first-run messages listed under earlier cutlines (settings errors, unknown
+  flags, Enter with no match, install line) are fixed already.
+
+Below the cutline:
+
+3. **Part of an app name is not enough** (`slac` still lists the longer title
+   first). Recommended: leave it; a partial subtitle is a weak signal.
+4. **A window whose app name has more words than were typed** (`chrome` for
+   "Google Chrome") ranks as before. Recommended: leave unless it comes up.
+5. **The other search methods** (`direct`, `fuzzy1`, `fuzzy3`) have no app-name
+   rule. Recommended: leave; `fuzzy` is the default.
+
 ## 2026-12-27: app round (macOS, headless)
 
 Focus: startup, large-input filtering, first use after install. Terminal mode
