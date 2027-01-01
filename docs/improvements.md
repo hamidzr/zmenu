@@ -14,14 +14,18 @@ failing test or a probe over invented items. No window was shown.
    `google chrome` and `terminal` did the same. On a `kind: "window"` item a
    query that is exactly the subtitle now ranks above labels that start with it;
    a label that is the whole query stays first, also for several words. Only
-   windows, so a folder or site name in another subtitle changes nothing. Done
-   in `e6391a4`.
+   windows, so a folder or site name in another subtitle changes nothing. A
+   label that is a query of several words now ranks above longer labels that
+   start with it, on any item, as one word already did. Done in `e6391a4` and a
+   review follow-up.
 2. **A status row ranked above real items** (search). For `ta`, a "Tabs missing"
    warning came first and took Enter. While a query is typed, `kind: "status"`
-   rows are now listed after the other matches. Done in `79abbf2`.
+   rows are now listed after the other matches, unless the query is their whole
+   label. Done in `79abbf2` and a review follow-up.
 
-A keystroke over 200k items (ReleaseFast, best of 9, with window and status rows
-among them) took 13 to 22 ms before and after, within run-to-run noise.
+A keystroke over 200k items (ReleaseFast; 0, 3 and 50,000 status rows; median of
+7 alternating runs against the base) changes by -17% to +9%. The slowest cases
+are queries that match nearly everything.
 
 Checked, no change:
 

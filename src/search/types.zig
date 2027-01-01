@@ -21,6 +21,8 @@ pub const Match = struct {
     score: i32,
     /// a typo suggestion: a guess, not text the query matched
     suggested: bool = false,
+    /// a status row to list after the other matches (`isNotice`)
+    notice: bool = false,
 };
 
 /// What an item's kind means for ranking: a window's subtitle names its app,

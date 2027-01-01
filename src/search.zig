@@ -114,9 +114,14 @@ pub fn filterDocs(
                 matchTexts(view.items, trimmed, opts, matches);
             },
         }
-        // match indexes are positions in candidates; hand back doc indexes
-        for (matches.items) |*match| match.index = candidates[match.index];
-        if (!opts.preserve_order) sinkNotices(docs, matches.items);
+        // match indexes are positions in candidates; hand back doc indexes.
+        // `fuzzyDocSearch` has marked and placed its own matches already
+        const marked = opts.method == .fuzzy or opts.method == .default;
+        for (matches.items) |*match| {
+            match.index = candidates[match.index];
+            if (!marked or match.suggested) match.notice = fuzzy.isNotice(docs[match.index], trimmed);
+        }
+        if (!opts.preserve_order) sinkNotices(matches.items, marked);
     }
 
     for (matches.items[0..effectiveLimit(opts.limit, matches.items.len)]) |match| {
@@ -125,17 +130,24 @@ pub fn filterDocs(
 }
 
 /// Moves notices behind the other matches of their group (text the query
-/// matched, then typo suggestions), keeping the order within each.
-fn sinkNotices(docs: []const Doc, matches: []Match) void {
-    for (matches) |match| {
-        if (docs[match.index].role == .notice) break;
-    } else return;
-    std.mem.sort(Match, matches, docs, noticeLast);
+/// matched, then typo suggestions), keeping the order within each. With
+/// `placed` the first group is in that order already.
+fn sinkNotices(matches: []Match, placed: bool) void {
+    var typed = matches.len;
+    while (typed > 0 and matches[typed - 1].suggested) typed -= 1;
+    if (!placed) noticesLast(matches[0..typed]);
+    noticesLast(matches[typed..]);
 }
 
-fn noticeLast(docs: []const Doc, a: Match, b: Match) bool {
-    if (a.suggested != b.suggested) return b.suggested;
-    return docs[a.index].role != .notice and docs[b.index].role == .notice;
+fn noticesLast(matches: []Match) void {
+    for (matches) |match| {
+        if (match.notice) break;
+    } else return;
+    std.mem.sort(Match, matches, {}, noticeAfter);
+}
+
+fn noticeAfter(_: void, a: Match, b: Match) bool {
+    return !a.notice and b.notice;
 }
 
 fn fillView(view: *std.ArrayList([]const u8), docs: []const Doc, candidates: []const usize, comptime field: enum { label, haystack }) void {

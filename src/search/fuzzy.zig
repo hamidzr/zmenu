@@ -34,6 +34,7 @@ pub fn fuzzyTokenSearch(
 
 /// `fuzzyTokenSearch` over items searched by label, subtitle and keywords.
 /// `candidates` picks the docs to search; match indexes are positions in it.
+/// Notices come after the other matches.
 pub fn fuzzyDocSearch(
     docs: []const types.Doc,
     candidates: []const usize,
@@ -53,9 +54,23 @@ pub fn fuzzyDocSearch(
         }
         const app_name = if (doc.role == .window) doc.subtitle else "";
         total = rank.wholeFieldScore(query, doc.label, app_name, total, count);
-        matches.appendAssumeCapacity(.{ .index = position, .score = total });
+        const notice = isNotice(doc, query);
+        if (notice) total -|= notice_offset;
+        matches.appendAssumeCapacity(.{ .index = position, .score = total, .notice = notice });
     }
     std.mem.sort(types.Match, matches.items, {}, scoreDescIndexAsc);
+    // they are all at the end now; give them their own scores back
+    var end = matches.items.len;
+    while (end > 0 and matches.items[end - 1].notice) : (end -= 1) matches.items[end - 1].score +|= notice_offset;
+}
+
+/// below any score, so one sort places notices without a slower comparison
+const notice_offset: i32 = 1 << 30;
+
+/// whether a match on `doc` goes behind the others: a status row, unless the
+/// query asks for it by its whole label
+pub fn isNotice(doc: types.Doc, query: []const u8) bool {
+    return doc.role == .notice and !rank.isWholeField(query, doc.label);
 }
 
 pub fn fuzzySearchBrute(

@@ -1101,6 +1101,41 @@ test "status rows rank after the real matches of a query" {
     try expectRows(&model, &.{"! Tabs missing"});
     model.applyFilter("ta", .{ .preserve_order = true });
     try std.testing.expectEqualStrings("! Tabs missing", model.rowLabel(0));
+
+    // a notice asked for by its whole label stays where its score puts it
+    var named = try Model.init(allocator, try allocator.dupe(MenuItem, &.{
+        kindItem("warn", "Tabs missing", "status"),
+        kindItem("doc", "about tabs missing", "file"),
+    }), false);
+    defer named.deinit(allocator);
+    for ([_]search.SearchMethod{ .fuzzy, .direct }) |method| {
+        named.applyFilter("tabs missing", .{ .method = method });
+        try std.testing.expectEqualStrings("Tabs missing", named.rowLabel(0));
+    }
+}
+
+test "many status rows keep their order behind the items, also under a limit" {
+    const allocator = std.testing.allocator;
+    const count = 150;
+    const items = try allocator.alloc(MenuItem, count);
+    var labels: [count][:0]u8 = undefined;
+    for (items, &labels, 0..) |*item, *label, i| {
+        label.* = try std.fmt.allocPrintSentinel(allocator, "row {d}", .{i}, 0);
+        item.* = kindItem("id", label.*, if (i % 2 == 0) "status" else "file");
+    }
+    defer for (labels) |label| allocator.free(label);
+    var model = try Model.init(allocator, items, false);
+    defer model.deinit(allocator);
+    model.applyFilter("row", .{});
+    for (0..count) |row| {
+        const half = count / 2;
+        const expected = if (row < half) row * 2 + 1 else (row - half) * 2;
+        try std.testing.expectEqual(expected, model.rows.items[row].item);
+    }
+    model.applyFilter("row", .{ .limit = 2 });
+    try std.testing.expectEqual(@as(usize, 2), model.rowCount());
+    try std.testing.expectEqual(@as(usize, 1), model.rows.items[0].item);
+    try std.testing.expectEqual(@as(usize, 3), model.rows.items[1].item);
 }
 
 test "accented subtitles and keywords are folded" {
