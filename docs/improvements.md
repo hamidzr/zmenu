@@ -23,9 +23,10 @@ failing test or a probe over invented items. No window was shown.
    rows are now listed after the other matches, unless the query is their whole
    label. Done in `79abbf2` and a review follow-up.
 
-A keystroke over 200k items (ReleaseFast; 0, 3 and 50,000 status rows; median of
-7 alternating runs against the base) changes by -17% to +9%. The slowest cases
-are queries that match nearly everything.
+A keystroke over 200k items (ReleaseFast; nine queries; median of 7
+alternating runs against the base) changes by -22% to +7%. Status rows were
+laid out five ways: none, 3 spread out, the first 50,000, every 4th item, and a
+random 25%.
 
 Checked, no change:
 

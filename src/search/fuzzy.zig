@@ -34,7 +34,8 @@ pub fn fuzzyTokenSearch(
 
 /// `fuzzyTokenSearch` over items searched by label, subtitle and keywords.
 /// `candidates` picks the docs to search; match indexes are positions in it.
-/// Notices come after the other matches.
+/// Notices come after the other matches. `matches` needs room for every
+/// candidate.
 pub fn fuzzyDocSearch(
     docs: []const types.Doc,
     candidates: []const usize,
@@ -42,30 +43,52 @@ pub fn fuzzyDocSearch(
     matches: *std.ArrayList(types.Match),
 ) void {
     matches.clearRetainingCapacity();
+    // notices collect at the back of the buffer, so each group is sorted on its
+    // own: one sort over both would lose the input order most scores tie in
+    const buffer = matches.items.ptr[0..matches.capacity];
+    var notices: usize = 0;
+    var words: i32 = 0;
+    var counted = std.mem.tokenizeScalar(u8, query, ' ');
+    while (counted.next()) |_| words +|= 1;
+
     outer: for (candidates, 0..) |doc_index, position| {
         const doc = docs[doc_index];
         var total: i32 = 0;
-        var count: i32 = 0;
         var tokens = std.mem.splitScalar(u8, query, ' ');
         while (tokens.next()) |token| {
             if (token.len == 0) continue;
             total +|= rank.docTokenScore(token, doc.label, doc.subtitle, doc.keywords) orelse continue :outer;
-            count +|= 1;
         }
-        const app_name = if (doc.role == .window) doc.subtitle else "";
-        total = rank.wholeFieldScore(query, doc.label, app_name, total, count);
-        const notice = isNotice(doc, query);
-        if (notice) total -|= notice_offset;
-        matches.appendAssumeCapacity(.{ .index = position, .score = total, .notice = notice });
+        var match = types.Match{ .index = position, .score = total };
+        if (doc.label.len == query.len or doc.role != .plain) applyRole(doc, query, words, &match);
+        if (match.notice) {
+            notices += 1;
+            buffer[buffer.len - notices] = match;
+        } else {
+            matches.appendAssumeCapacity(match);
+        }
     }
-    std.mem.sort(types.Match, matches.items, {}, scoreDescIndexAsc);
-    // they are all at the end now; give them their own scores back
-    var end = matches.items.len;
-    while (end > 0 and matches.items[end - 1].notice) : (end -= 1) matches.items[end - 1].score +|= notice_offset;
+    // no two matches compare equal, so an unstable sort gives one order
+    std.sort.pdq(types.Match, matches.items, {}, scoreDescIndexAsc);
+    if (notices == 0) return;
+
+    const held = buffer[buffer.len - notices ..];
+    std.mem.reverse(types.Match, held);
+    std.sort.pdq(types.Match, held, {}, scoreDescIndexAsc);
+    const start = matches.items.len;
+    matches.items.len += notices;
+    std.mem.copyForwards(types.Match, matches.items[start..], held);
 }
 
-/// below any score, so one sort places notices without a slower comparison
-const notice_offset: i32 = 1 << 30;
+/// the ranking an item's kind or a whole field adds to its token scores. Kept
+/// out of line: inlined, it slows the scoring loop for every item
+noinline fn applyRole(doc: types.Doc, query: []const u8, words: i32, match: *types.Match) void {
+    const app_name = if (doc.role == .window) doc.subtitle else "";
+    if (doc.label.len == query.len or app_name.len == query.len) {
+        match.score = rank.wholeFieldScore(query, doc.label, app_name, match.score, words);
+    }
+    match.notice = isNotice(doc, query);
+}
 
 /// whether a match on `doc` goes behind the others: a status row, unless the
 /// query asks for it by its whole label
