@@ -39,20 +39,25 @@ const reachable_floor: i32 = unreachable_score / 2;
 const subtitle_divisor: i32 = 2;
 const keywords_divisor: i32 = 3;
 
-/// A query that is a whole field names the item, so it counts per token and not
-/// only for one-word queries. `app_name` is the field naming an item's app
-/// (empty when it has none): being exactly the query puts it above any label that merely starts with it, and below a label
-/// that is the query. `total` is the sum of the token scores; what it has above
-/// plain substring hits keeps such items in their label order.
+/// A query that is a whole field names the item, so it counts per token and
+/// not only for one-word queries. `total` is the sum of the token scores. A
+/// label that is the query ranks highest. Below it, `app_name` (empty when the
+/// item has none) that is the query ranks above any label that merely starts
+/// with it; what `total` has above plain substring hits keeps such items in
+/// their label order.
 pub fn wholeFieldScore(query: []const u8, label: []const u8, app_name: []const u8, total: i32, tokens: i32) i32 {
-    if (app_name.len == query.len and std.ascii.eqlIgnoreCase(app_name, query)) {
+    if (isWholeField(query, label)) {
+        return @max(total, tokens *| (substring_base + prefix_bonus + exact_label_bonus));
+    }
+    if (isWholeField(query, app_name)) {
         const in_label = @divTrunc(@max(total - tokens *| substring_base, 0), 10);
         return @max(total, tokens *| exact_field_base +| in_label);
     }
-    if (label.len == query.len and std.ascii.eqlIgnoreCase(label, query)) {
-        return @max(total, tokens *| (substring_base + prefix_bonus + exact_label_bonus));
-    }
     return total;
+}
+
+pub fn isWholeField(query: []const u8, field: []const u8) bool {
+    return field.len == query.len and std.ascii.eqlIgnoreCase(field, query);
 }
 
 /// Score of one token against an item's label, subtitle and keywords (folded

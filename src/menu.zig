@@ -1054,6 +1054,18 @@ test "a window whose app name is the query ranks above a longer label that start
     // whole query stays above it
     model.applyFilter("google chrome", .{});
     try expectRows(&model, &.{ "Google Chrome", "New Tab", "Google Chrome release notes" });
+    // a window titled with its app name stays level with the launcher row of the
+    // same name and above a longer title: client order decides between equals
+    var titled = try Model.init(allocator, try allocator.dupe(MenuItem, &.{
+        windowItem("Google Chrome help", "Google Chrome"),
+        windowItem("Google Chrome", "Google Chrome"),
+        richItem("Google Chrome", null, null),
+    }), false);
+    defer titled.deinit(allocator);
+    titled.applyFilter("google chrome", .{});
+    try std.testing.expectEqual(@as(usize, 1), titled.rows.items[0].item);
+    try std.testing.expectEqual(@as(usize, 2), titled.rows.items[1].item);
+    try std.testing.expectEqual(@as(usize, 0), titled.rows.items[2].item);
     // only a window's subtitle is an app name: a folder does not jump the label
     model.applyFilter("notes", .{ .levenshtein_fallback = false });
     try expectRows(&model, &.{ "Notes - standup", "Google Chrome release notes", "draft.md" });
